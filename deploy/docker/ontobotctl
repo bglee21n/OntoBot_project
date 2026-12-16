@@ -160,14 +160,24 @@ wait_ready() {
   return 1
 }
 
-do_backup() { # $1 = 이름표 → 백업 파일 경로(호스트)
-  local label="${1:-manual}" name
+do_backup() { # $1 = 이름표 → 백업 파일 경로(호스트). 실패하면 1 — 부르는 쪽이 `|| die` 로 멈춘다.
+  # 이 함수는 언제나 명령 치환 $(…) 안에서 돈다. bash 는 그 안에서 set -e 를 끈다(inherit_errexit 없음) —
+  # 실패를 여기서 직접 돌려주지 않으면 pg_dump 가 실패해도 경로를 찍고 성공으로 끝나, 업그레이드가 백업
+  # 없이 진행되고 보관 정리가 성한 옛 백업을 지운다(점검 2026-12-16).
+  local label="${1:-manual}" name db file
   name="$(date +%Y%m%d-%H%M%S)-${label//[^A-Za-z0-9._-]/_}.dump"
+  file="$ONTOBOT_HOME/backups/$name"
   step "DB 백업 → backups/$name" >&2
-  mkdir -p "$ONTOBOT_HOME/backups"
-  compose exec -T postgres sh -c \
-    'pg_dump -U postgres -Fc -f "/backups/$1" "$2"' _ "$name" "$(env_get "$ONTOBOT_HOME/.env" ONTOBOT_DB_NAME)" >&2
-  printf '%s' "$ONTOBOT_HOME/backups/$name"
+  mkdir -p "$ONTOBOT_HOME/backups" || return 1
+  db="$(env_get "$ONTOBOT_HOME/.env" ONTOBOT_DB_NAME)"
+  [[ -n $db ]] || { warn "ONTOBOT_DB_NAME 이 .env 에 없습니다"; return 1; }
+  if ! compose exec -T postgres sh -c 'pg_dump -U postgres -Fc -f "/backups/$1" "$2"' _ "$name" "$db" >&2; then
+    rm -f "$file"
+    warn "pg_dump 실패 — 백업 파일을 남기지 않았습니다: $name"
+    return 1
+  fi
+  [[ -s $file ]] || { warn "백업 파일이 없거나 비었습니다: $file"; return 1; }
+  printf '%s' "$file"
 }
 
 restore_db() {
@@ -181,11 +191,19 @@ restore_db() {
     -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$db' AND pid <> pg_backend_pid()" \
     -c "DROP DATABASE \"$db\"" \
     -c "CREATE DATABASE \"$db\" OWNER \"$owner\" TEMPLATE template0"
-  compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -d "$db" -c "CREATE EXTENSION IF NOT EXISTS vector"
-  # 확장(vector)은 위에서 슈퍼유저가 만들었다 — 목록에서 확장과 그 주석을 빼고 복원한다(앱 계정은 확장의
-  # 주인이 아니라 COMMENT ON EXTENSION 에서 실패하고, pg_restore 가 1 로 끝난다 — 개발 PC 시험에서 실측).
+  # 새 DB 를 postgres-init/10-ontobot.sh 와 **같게** 준비한다 — 확장은 extensions 스키마에, 검색 경로는
+  # DB 설정에. DROP DATABASE 는 ALTER DATABASE … SET search_path 도 지우고 pg_dump 는 그 설정을 담지 않는다.
+  # 확장을 public 에 만들면 덤프의 extensions.vector 자료형이 없어 문서 표 복원이 실패한다(점검 2026-12-16).
+  compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -d "$db" \
+    -c "CREATE SCHEMA IF NOT EXISTS extensions" \
+    -c "CREATE EXTENSION IF NOT EXISTS vector SCHEMA extensions" \
+    -c "GRANT USAGE ON SCHEMA extensions TO PUBLIC" \
+    -c "ALTER DATABASE \"$db\" SET search_path = public, extensions"
+  # 확장·extensions 스키마는 위에서 슈퍼유저가 만들었다 — 목록에서 그것들(과 주석·권한)을 빼고 복원한다(앱
+  # 계정은 그 주인이 아니라 COMMENT ON EXTENSION·GRANT 에서 실패하고 pg_restore 가 1 로 끝난다 — 개발 PC 시험에서 실측).
   compose exec -T postgres sh -c '
-    pg_restore -l "/backups/$1" | grep -v -E " EXTENSION |COMMENT - EXTENSION" > /tmp/restore.list &&
+    pg_restore -l "/backups/$1" |
+      grep -v -E " EXTENSION |COMMENT - EXTENSION | SCHEMA - extensions | ACL - SCHEMA extensions " > /tmp/restore.list &&
     pg_restore -U postgres --no-owner --role "$2" -d "$3" -L /tmp/restore.list "/backups/$1"' \
     _ "$(basename "$file")" "$owner" "$db"
 }
@@ -351,7 +369,7 @@ cmd_upgrade() {
   old_rel="$ONTOBOT_HOME/releases/$cur"
   load_images "$b"                      # 서비스가 도는 동안 준비한다(중단 시간 단축)
   rel="$(stage_release "$b")"
-  backup="$(do_backup "before-$ver")"
+  backup="$(do_backup "before-$ver")" || die "업그레이드 직전 백업 실패 — 앱·DB 는 바꾸지 않았습니다(지금 버전 $cur 그대로)"
   stop_app
   activate_release "$rel"
   step "마이그레이션($ver)"
@@ -413,7 +431,7 @@ cmd_rollback() {
 cmd_backup() {
   local label="manual"
   while (($#)); do case $1 in --label) label="$2"; shift ;; *) die "모르는 옵션: $1" ;; esac; shift; done
-  local f keep copy; f="$(do_backup "$label")"
+  local f keep copy; f="$(do_backup "$label")" || die "DB 백업 실패 — 오래된 백업은 지우지 않았습니다"
   note "$(du -h "$f" | cut -f1) $f"
   # 서버 백업 체계가 가져가도록 Windows 쪽 폴더에도 둔다(설정했을 때만).
   copy="$(env_get "$ONTOBOT_HOME/.env" ONTOBOT_BACKUP_COPY_DIR)"

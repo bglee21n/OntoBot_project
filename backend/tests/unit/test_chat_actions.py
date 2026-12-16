@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from ontobot.actions.params import ground_params, in_question, requestable
+from ontobot.actions.params import ground_params, in_question, mentions, requestable
 from ontobot.evaluation import metrics
 from ontobot.ontology import importer
 from ontobot.ontology.models import ActionTypeDef
@@ -45,10 +45,34 @@ def _proposal(action: str = "adjust_risk_grade", **params: Any) -> ActionProposa
         ("사유: 정기점검", "정기점검", True),
         ("사유: 정기 점검", "정기점검", False),  # 정규화는 공백을 지우지 않는다(유사도 없음)
         ("2026년 3월 5일로", "2026-03-05", True),  # 날짜 ISO 정규화(근거 대조와 같다)
+        # 다른 수·식별자의 일부는 질문에 그 값이 있는 것이 아니다(지어낸 값이 섞여 통과하던 구멍).
+        ("F-0004 위험등급 올려줘", 4, False),
+        ("F-4 위험등급 올려줘", 4, False),
+        ("2024-01-01 이후 설치", 2024, False),
+        ("위험등급을 4.5로", 4, False),
+        ("위험등급 14로", 4, False),
+        ("용량을 1200kW 로", 1200, True),  # 숫자 뒤 영문 단위는 경계다
+        ("F-0004 위험등급을 4로", 4, True),
+        ("위험등급(4)", 4, True),
     ],
 )
 def test_in_question(question: str, value: Any, found: bool) -> None:
     assert in_question(question, value) is found
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "found"),
+    [
+        ("F-10 점검 요청", "F-1", False),
+        ("AF-1 점검 요청", "F-1", False),
+        ("F-1 점검 요청", "F-1", True),
+        ("F-1의 위험등급", "F-1", True),
+        ("강남변전소 점검", "강남변전소", True),
+        ("점검", "—", False),
+    ],
+)
+def test_mentions_needs_word_boundaries(text: str, value: str, found: bool) -> None:
+    assert mentions(text, value) is found
 
 
 def test_values_must_come_from_the_question() -> None:
@@ -59,6 +83,10 @@ def test_values_must_come_from_the_question() -> None:
     assert params == {}
     assert any("질문에 없습니다" in e for e in errors)
     assert any("필요합니다" in e and "비워 두세요" in e for e in errors)
+    # 대상 식별자 안의 숫자는 값이 아니다 — 지어낸 4 가 "F-0004" 에 섞여 통과하면 안 된다.
+    params, errors = ground_params(ADJUST, _proposal(risk_grade=4), "F-0004 위험등급 올려줘")
+    assert params == {}
+    assert any("질문에 없습니다" in e for e in errors)
 
 
 def test_closed_values_need_only_the_type_check() -> None:
