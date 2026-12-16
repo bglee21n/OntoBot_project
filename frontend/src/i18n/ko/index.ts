@@ -219,6 +219,7 @@ export const ko = {
     placeholder: "예: 위험등급이 3 이상인 시설은 몇 개야?",
     send: "보내기",
     sending: "답을 만드는 중…",
+    streamEnded: "답을 받는 중에 연결이 끝났습니다. 다시 물어보세요.",
     empty: "등록된 데이터에 대해 물어보세요. 답의 문장마다 근거가 붙고, 근거를 누르면 원본 값을 볼 수 있습니다.",
     conditions: "조회 조건",
     feedback: {

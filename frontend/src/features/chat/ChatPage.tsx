@@ -16,6 +16,8 @@ const t = ko.chat;
 
 /** 보내는 중인 한 턴. 답변 본문은 서버가 대조를 마친 뒤 한 번에 온다(TRD 8.3). */
 interface Pending {
+  // 보낸 대화(새 대화면 null). 다른 대화로 옮기면 끝난 턴은 그리지 않는다.
+  conversation: number | null;
   question: string;
   stage: string | null;
   conditions: string | null;
@@ -56,7 +58,11 @@ export function ChatPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [question, setQuestion] = useState("");
+  // pending = 화면에 그리는 마지막 턴, sending = 스트림을 받는 중. 둘을 나눠야 done 없이 끝난 턴(서버
+  // 내부 오류)을 오류와 함께 보여 주면서도 입력을 다시 연다 — 한때 pending 하나로 입력까지 잠가, 오류
+  // 한 번이면 화면을 떠나기 전까지 질문할 수 없었다.
   const [pending, setPending] = useState<Pending | null>(null);
+  const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<unknown>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
 
@@ -73,12 +79,13 @@ export function ChatPage() {
   async function send(e?: FormEvent) {
     e?.preventDefault();
     const q = question.trim();
-    if (!q || pending) {
+    if (!q || sending) {
       return;
     }
     setSendError(null);
     setSelected(null);
     let turn: Pending = {
+      conversation: current,
       question: q,
       stage: null,
       conditions: null,
@@ -89,6 +96,7 @@ export function ChatPage() {
       error: null,
     };
     setPending(turn);
+    setSending(true);
     setQuestion("");
     let doneConversation: number | null = null;
     try {
@@ -105,12 +113,22 @@ export function ChatPage() {
           navigate(`/chat/${doneConversation}`);
         }
         setPending(null);
+      } else {
+        // done 없이 끝났으면(서버 내부 오류) 보내던 턴을 오류와 함께 남긴다. 오류 이벤트도 없이
+        // 끊겼으면 "만드는 중"으로 멈춰 보이지 않게 끊겼다고 적는다. 대화 목록은 새로 받는다 —
+        // 서버가 대화를 만든 뒤 실패했을 수 있다.
+        if (!turn.error && !turn.answer && !turn.action) {
+          turn = { ...turn, stage: null, error: { reason: "internal_error", message: t.streamEnded } };
+          setPending(turn);
+        }
+        void qc.invalidateQueries({ queryKey: ["conversations"] });
       }
-      // done 없이 끝났으면(서버 내부 오류) 보내던 턴을 오류와 함께 그대로 남긴다.
     } catch (err) {
       setSendError(err);
       setPending(null);
       setQuestion(q);
+    } finally {
+      setSending(false);
     }
   }
 
@@ -122,11 +140,13 @@ export function ChatPage() {
   }
 
   const history = current !== null ? (messages.data ?? []) : [];
+  // 끝난 턴은 보낸 대화에서만 그린다(받는 중인 턴은 언제나).
+  const shown = pending && (sending || pending.conversation === current) ? pending : null;
 
   return (
     <section className="chat">
       <nav className="chat-list" aria-label={t.conversations}>
-        <button type="button" onClick={() => navigate("/chat")} disabled={!!pending}>
+        <button type="button" onClick={() => navigate("/chat")} disabled={sending}>
           {t.newConversation}
         </button>
         {conversations.isError && <ErrorBox error={conversations.error} />}
@@ -141,7 +161,7 @@ export function ChatPage() {
       <div className="chat-thread">
         <PageHeader id="chat" title={t.title} />
         {messages.isError && <ErrorBox error={messages.error} />}
-        {history.length === 0 && !pending && <p className="notice">{t.empty}</p>}
+        {history.length === 0 && !shown && <p className="notice">{t.empty}</p>}
         {history.map((m) =>
           m.role === "user" ? (
             <div key={m.id} className="bubble-user">
@@ -167,7 +187,7 @@ export function ChatPage() {
             />
           ),
         )}
-        {pending && <PendingTurn p={pending} selected={selected} onSelect={setSelected} />}
+        {shown && <PendingTurn p={shown} selected={selected} onSelect={setSelected} />}
         {sendError !== null && <ErrorBox error={sendError} />}
 
         <form className="chat-input" onSubmit={send}>
@@ -178,11 +198,11 @@ export function ChatPage() {
             placeholder={t.placeholder}
             maxLength={1000}
             rows={2}
-            disabled={!!pending}
+            disabled={sending}
             aria-label={t.placeholder}
           />
-          <button type="submit" disabled={!!pending || !question.trim()}>
-            {pending ? t.sending : t.send}
+          <button type="submit" disabled={sending || !question.trim()}>
+            {sending ? t.sending : t.send}
           </button>
         </form>
       </div>

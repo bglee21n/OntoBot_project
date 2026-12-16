@@ -8,6 +8,9 @@
 - **값 파라미터**(string·int·decimal·date·datetime): 질문에 그 값이 그대로 있어야 한다(근거 대조와
   같은 정규화 + 수 값 같음, ``query.coverage`` 와 같은 결). enum·bool 은 닫힌 집합이라 자료형 변환을
   통과하면 된다. 질문에 없는 값은 버리고 오류로 알린다 — 필수 값이면 사용자가 채운다.
+- "그대로 있다"는 **다른 수·식별자의 일부가 아니다**까지 뜻한다(``mentions``): "F-0004" 안의 "4",
+  "F-10" 안의 "F-1", "2024-01-01" 안의 "2024" 는 질문에 그 값이 있는 것이 아니다. 앞뒤 경계만 본다 —
+  유사도가 아니다.
 
 오류는 **한꺼번에** 모아 돌려준다 — 재계획은 1회뿐이다(TRD 7.1 3단계). 재계획 뒤에도 남은 오류는
 사용자에게 보이는 확인 사항이 되고, 미리보기(실행 기록)는 만들지 않는다.
@@ -24,7 +27,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ontobot.actions import rules
-from ontobot.grounding.normalize import contains
+from ontobot.grounding.normalize import normalize
 from ontobot.objects.reader import pks_with_value, resolve
 from ontobot.ontology.models import ActionTypeDef, ObjectTypeDef, OntologyDocument
 from ontobot.query.plan import ActionProposal
@@ -33,8 +36,35 @@ from ontobot.security import rbac
 MAX_CANDIDATES = 10
 # 닫힌 집합 — 자료형 변환(목록 안의 값인가)을 통과하면 지어낸 값일 수 없다.
 _CLOSED = frozenset({"enum", "bool"})
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# 수·식별자 경계. 숫자 앞에 영숫자(또는 영숫자 + 구분 기호)가 오면 더 긴 수·식별자의
+# 꼬리이고("F-0004"·"2024-01"), 숫자 뒤에 숫자(또는 구분 기호 + 숫자)가 오면 더 긴 수의
+# 머리다("4.5"·"2024-01"). 숫자 뒤의 영문 단위("1200kW")는 막지 않는다. 영문으로 시작·끝나는
+# 값은 영숫자와 붙어 있으면 안 된다.
+_HEAD_NUM = r"(?<![A-Za-z0-9])(?<![A-Za-z0-9][.,\-/_])"
+_TAIL_NUM = r"(?!\d|[.,\-/]\d)"
+_EDGE_ALPHA_HEAD = r"(?<![A-Za-z0-9])"
+_EDGE_ALPHA_TAIL = r"(?![A-Za-z0-9])"
+_NUMBER = re.compile(_HEAD_NUM + r"\d+(?:\.\d+)?" + _TAIL_NUM)
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_ASCII_ALPHA = re.compile(r"[A-Za-z]")
+
+
+def mentions(text: str, value: str) -> bool:
+    """정규화한 뒤 ``value`` 가 ``text`` 에 **낱말로** 들어 있는가 — 다른 수·식별자의 일부는 아니다.
+    빈 값·대시(값 없음 표기)는 근거가 될 수 없다."""
+    v = normalize(value)
+    if not v or v == "—":
+        return False
+    pattern = re.escape(v)
+    if v[0].isdigit():
+        pattern = _HEAD_NUM + pattern
+    elif _ASCII_ALPHA.fullmatch(v[0]):
+        pattern = _EDGE_ALPHA_HEAD + pattern
+    if v[-1].isdigit():
+        pattern += _TAIL_NUM
+    elif _ASCII_ALPHA.fullmatch(v[-1]):
+        pattern += _EDGE_ALPHA_TAIL
+    return re.search(pattern, normalize(text)) is not None
 
 
 def requestable(
@@ -110,8 +140,9 @@ def _numbers(text: str) -> set[Decimal]:
 
 
 def in_question(question: str, value: Any) -> bool:
-    """값이 질문에 그대로 있는가. 수는 표기(``4``·``4.0``·``1,000``)가 달라도 값이 같으면 있다."""
-    if contains(question, str(value)):
+    """값이 질문에 그대로 있는가. 수는 표기(``4``·``4.0``·``1,000``)가 달라도 값이 같으면 있다.
+    다른 수·식별자의 일부("F-0004" 안의 4)는 있는 것이 아니다(``mentions``)."""
+    if mentions(question, str(value)):
         return True
     if isinstance(value, int | float | Decimal) and not isinstance(value, bool):
         try:
@@ -171,7 +202,7 @@ async def _resolve_target(
             [f"대상 {label}(target)이 없습니다 — 질문에 적힌 이름이나 식별자를 그대로 쓰세요"],
             ctx_candidates,
         )
-    if said not in {c["pk"] for c in ctx} and not contains(question, said):
+    if said not in {c["pk"] for c in ctx} and not mentions(question, said):
         return (
             None,
             None,
