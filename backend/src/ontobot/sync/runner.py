@@ -155,10 +155,9 @@ async def run_mapping(mapping_id: int) -> RunOutcome:
     run_id, mapping, source, last_watermark = await _start(mapping_id)
     rows_read = 0
     try:
-        schema = registry.current()
-        if schema is None:
-            async with session_scope() as db:
-                schema = await registry.reload(db)
+        # 워커에서 돈다 — 기동 뒤 API 가 게시한 새 버전을 보려면 캐시가 아니라 DB 를 확인한다.
+        async with session_scope() as db:
+            schema = await registry.fresh(db)
         if schema is None:
             raise SyncFailed("게시된 온톨로지가 없습니다")
         spec = _spec(mapping)

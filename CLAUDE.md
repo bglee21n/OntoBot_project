@@ -171,7 +171,9 @@ TRD 16.3 의존 규칙은 import-linter(`backend/pyproject.toml`)와 `tests/unit
 - 동기화에서 행 하나라도 변환 실패면 **실행 전체 실패**(건너뛰지 않는다). Neo4j 노드에는 `pk`·`title`·`stub` 만
   (속성 값·PII 금지, PII 제목은 null). 링크 끝점이 없으면 `stub` 노드, 대사가 수를 보고한다.
 - 게시본은 불변(편집은 draft 만, `ontology/versioning.py`). 게시 버전은 부분 유일 인덱스로 하나뿐, 번호 발급·게시는
-  advisory lock 으로 직렬화. 레지스트리는 **커밋 뒤** reload 한다. 타입·속성 `api_name` 은 바꾸지 않는다.
+  advisory lock 으로 직렬화. 레지스트리는 **커밋 뒤** reload 한다. 게시는 API 에서 일어나므로 워커 쪽 코드(동기화·
+  작업 처리기·투영·평가 실행)는 `registry.current()` 가 아니라 `registry.fresh(db)`(게시 버전 id 확인)를 쓴다 — 캐시만 보면
+  게시 직후 동기화가 옛 설계도로 돈다. 타입·속성 `api_name` 은 바꾸지 않는다.
 - `audit.record` 는 호출자 트랜잭션에 넣는다(변경과 기록이 함께). payload 는 마스킹된다. 감사 로그는 DB 트리거로 추가 전용
   (보존 기간 작업도 지우지 않는다). 해시 체인(`seq`·`hash`)도 트리거가 매긴다 — 앱에서 해시를 계산하거나 체인 컬럼을
   넣지 말 것. 감사 기록이 든 트랜잭션은 커밋까지 체인 잠금을 쥐므로 그 뒤에 LLM 호출 같은 오래 걸리는 일을 두지 않는다. 관리 규칙(자기 잠금 방지·세션 폐기)은 `security/admin.py` 에만.
