@@ -151,6 +151,35 @@ def render(template: str, values: dict[str, str]) -> str:
     return PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), ""), template)
 
 
+HIDDEN_VALUE = "—"
+
+
+def redact_preview(preview: dict[str, Any], hidden: frozenset[str]) -> dict[str, Any]:
+    """보는 사람에게 숨긴 속성의 값을 미리보기에서 가린 사본(Phase 14b 속성 숨김). 순수 함수.
+
+    사전 조건의 지금 값, 바뀔 값의 전·후, 막힘 문구의 "(지금 …)" 를 가린다. 알림 본문은 Action
+    이름·대상 제목·파라미터만 치환하므로(``template_values``) 속성 값이 들지 않는다.
+    """
+    if not hidden:
+        return preview
+    out = dict(preview)
+    blocked = list(preview.get("blocked", []))
+    conditions = []
+    for c in preview.get("conditions", []):
+        if c.get("property") in hidden:
+            shown = f"(지금 {c.get('actual')})"
+            blocked = [b.replace(shown, f"(지금 {HIDDEN_VALUE})") for b in blocked]
+            c = {**c, "actual": HIDDEN_VALUE}
+        conditions.append(c)
+    out["conditions"] = conditions
+    out["blocked"] = blocked
+    out["changes"] = [
+        {**c, "before": HIDDEN_VALUE, "after": HIDDEN_VALUE} if c.get("property") in hidden else c
+        for c in preview.get("changes", [])
+    ]
+    return out
+
+
 def template_values(
     a: ActionTypeDef, t: ObjectTypeDef, params: dict[str, Any], target_pk: str, title: str
 ) -> dict[str, str]:

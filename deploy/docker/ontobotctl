@@ -91,6 +91,11 @@ verify_bundle() {
   fi
   step "파일 해시 확인(SHA256SUMS)"
   (cd "$b" && sha256sum -c --quiet SHA256SUMS) || die "번들 파일이 손상되었거나 바뀌었습니다"
+  # 일반 파일·폴더가 아닌 것(심볼릭 링크 등)은 받지 않는다 — 아래 목록 검사(-type f)를 건너뛰고,
+  # 이미지 적재·해시 확인은 링크를 따라가 서명 밖 파일을 읽는다.
+  local odd
+  odd="$(cd "$b" && find . -mindepth 1 ! -type f ! -type d -printf '%P\n' | head -n5)"
+  [[ -z $odd ]] || die "번들에 일반 파일이 아닌 것(심볼릭 링크 등)이 있습니다: $odd"
   # 목록에 없는 파일이 끼어 있으면 안 된다(서명 밖의 파일).
   local extra
   extra="$(cd "$b" && find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.sig -printf '%P\n' | sort \
@@ -125,6 +130,7 @@ stage_release() {
   mkdir -p "$rel"
   cp -a "$b/stack/." "$rel/"
   cp "$b/bundle.env" "$b/manifest.json" "$rel/"
+  [[ -f $b/bin/ontobotctl ]] && cp "$b/bin/ontobotctl" "$rel/ontobotctl"
   printf '%s' "$rel"
 }
 activate_release() { # 릴리스의 compose 파일을 지금 쓰는 위치로, 이미지 태그를 .env 에
@@ -137,6 +143,19 @@ activate_release() { # 릴리스의 compose 파일을 지금 쓰는 위치로, �
     [[ -n $v ]] && env_set "$ONTOBOT_HOME/.env" "$k" "$v"
   done
   env_set "$ONTOBOT_HOME/.env" ONTOBOT_VERSION "$(env_get "$rel/bundle.env" ONTOBOT_BUNDLE_VERSION)"
+  # 그 버전의 절차 — 매일 백업 타이머·비상 롤백이 부르는 /usr/local/bin/ontobotctl 이 이것을 가리킨다.
+  # $ONTOBOT_HOME 은 배포 콘솔 컨테이너에도 같은 경로로 붙어 있어, 콘솔이 한 업그레이드도 여기에 닿는다.
+  if [[ -f $rel/ontobotctl ]]; then
+    mkdir -p "$ONTOBOT_HOME/bin"
+    install -m 755 "$rel/ontobotctl" "$ONTOBOT_HOME/bin/ontobotctl"
+  fi
+}
+
+# WSL 배포판 안에서 돌 때(배포 콘솔 컨테이너 밖)만 — 이 버전 전에 설치한 곳은 /usr/local/bin/ontobotctl 이
+# 링크가 아니라 설치 때 복사한 파일이다. 링크로 바꿔 두면 다음부터는 콘솔이 한 업그레이드도 따라간다.
+link_host_ctl() {
+  [[ -d /run/systemd/system && -f $ONTOBOT_HOME/bin/ontobotctl ]] || return 0
+  ln -sfn "$ONTOBOT_HOME/bin/ontobotctl" /usr/local/bin/ontobotctl
 }
 
 # ---------------------------------------------------------------- 준비 확인·백업
@@ -228,7 +247,7 @@ config_drift() {
   local b="$1" def="$1/stack/llm.yaml.default" cur="$ONTOBOT_HOME/config/llm.yaml" r m have bundled
   [[ -f $def && -f $cur ]] || return 0
   for r in $(comm -23 <(llm_roles "$def") <(llm_roles "$cur")); do
-    echo "설정에 없는 역할: $r — 새 기본값 config/llm.yaml.new 를 보고 config/llm.yaml 에 더한 뒤 docker compose up -d"
+    echo "설정에 없는 역할: $r — 새 기본값 config/llm.yaml.new 를 보고 config/llm.yaml 에 더한 뒤 docker compose restart api worker"
   done
   have="$(compose exec -T ollama ollama list 2>/dev/null | awk 'NR>1{print $1}')" || return 0
   [[ -n $have ]] || return 0
@@ -346,13 +365,14 @@ EOF
   # 매일 백업 — WSL 배포판(systemd) 안에서 설치할 때만. 배포 콘솔 컨테이너 안에서는 건너뛴다.
   if [[ -d /run/systemd/system && -d $b/stack/systemd ]]; then
     step "매일 백업 타이머(ontobot-backup.timer)"
-    install -m 755 "$b/bin/ontobotctl" /usr/local/bin/ontobotctl
+    # 업그레이드·롤백이 바꾸는 $ONTOBOT_HOME/bin 의 것을 가리킨다(설치 때 한 번 깐 것에 머물지 않게).
+    ln -sfn "$ONTOBOT_HOME/bin/ontobotctl" /usr/local/bin/ontobotctl
     cp "$b"/stack/systemd/ontobot-backup.* /etc/systemd/system/
     systemctl daemon-reload && systemctl enable --now ontobot-backup.timer
   fi
   printf 'CURRENT=%s\nPREVIOUS=\nLAST_BACKUP=\nINSTALLED_AT=%s\n' \
     "$(bundle_get "$b" ONTOBOT_BUNDLE_VERSION)" "$(date -Iseconds)" >"$STATE"
-  local rc=0; wait_ready || rc=2
+  local rc=0; wait_ready || { rc=2; READY_FAILED=1; }
   [[ $JSON == 1 ]] && printf '{"ok":%s,"version":"%s"}\n' "$([[ $rc == 0 ]] && echo true || echo false)" "$(env_get "$STATE" CURRENT)"
   step "설치 완료"
   return $rc
@@ -372,6 +392,7 @@ cmd_upgrade() {
   backup="$(do_backup "before-$ver")" || die "업그레이드 직전 백업 실패 — 앱·DB 는 바꾸지 않았습니다(지금 버전 $cur 그대로)"
   stop_app
   activate_release "$rel"
+  link_host_ctl
   step "마이그레이션($ver)"
   if ! compose run --rm --pull never migrate; then
     warn "마이그레이션 실패 — 이전 버전($cur)으로 다시 시작합니다. DB 가 일부 바뀌었으면: ontobotctl rollback --restore-db"
@@ -390,7 +411,7 @@ cmd_upgrade() {
   # 배포 콘솔 새 이미지는 스스로 바꾸지 않는다 — 화면의 '배포 콘솔 갱신'(ADR-0014).
   local dep; dep="$(bundle_get "$b" ONTOBOT_DEPLOYER_IMAGE)"
   [[ -n $dep ]] && env_set "$ONTOBOT_HOME/.env" ONTOBOT_DEPLOYER_IMAGE_NEXT "$dep"
-  local rc=0; wait_ready || rc=2
+  local rc=0; wait_ready || { rc=2; READY_FAILED=1; }
   ((rc == 0)) || warn "준비 확인 실패 — 되돌리려면: ontobotctl rollback [--restore-db]"
   [[ $JSON == 1 ]] && printf '{"ok":%s,"from":"%s","to":"%s","backup":"%s"}\n' \
     "$([[ $rc == 0 ]] && echo true || echo false)" "$cur" "$ver" "$(basename "$backup")"
@@ -417,11 +438,12 @@ cmd_rollback() {
   stop_app
   ((restore)) && restore_db "$backup"
   activate_release "$ONTOBOT_HOME/releases/$prev"
+  link_host_ctl
   step "이전 버전 기동($prev)"
   compose up -d --pull never --remove-orphans
   printf 'CURRENT=%s\nPREVIOUS=\nLAST_BACKUP=%s\nROLLED_BACK_FROM=%s\nROLLED_BACK_AT=%s\n' \
     "$prev" "$backup" "$cur" "$(date -Iseconds)" >"$STATE"
-  local rc=0; wait_ready || rc=2
+  local rc=0; wait_ready || { rc=2; READY_FAILED=1; }
   [[ $JSON == 1 ]] && printf '{"ok":%s,"from":"%s","to":"%s","restored_db":%s}\n' \
     "$([[ $rc == 0 ]] && echo true || echo false)" "$cur" "$prev" "$([[ $restore == 1 ]] && echo true || echo false)"
   step "롤백 완료: $cur → $prev"
@@ -509,6 +531,16 @@ cmd_status() {
     step "/readyz"; note "$ready"
   fi
 }
+
+# 종료 코드 2 는 "준비 확인 실패" 하나만 뜻해야 한다 — set -e 로 새어 나온 명령의 코드(tar·docker 의 2 등)가
+# 그 뜻으로 읽히면 설치 스크립트·배포 콘솔이 실패를 "떴지만 준비 안 됨"으로 본다. 그 밖의 실패는 1 로 맞춘다.
+READY_FAILED=0
+exit_code() {
+  local rc=$?
+  if ((rc > 1)) && [[ $READY_FAILED != 1 ]]; then exit 1; fi
+  exit "$rc"
+}
+trap exit_code EXIT
 
 main() {
   local args=()

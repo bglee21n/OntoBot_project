@@ -1,6 +1,6 @@
-# OntoBot 도입 지원 구현 계획 — 초안 (Phase 20~23)
+# OntoBot 도입 지원 구현 계획 (Phase 20~23)
 
-- 상태: **착수(Phase 20)** · 2026-11-02 결정 A1~A11 확정(TRD v1.1 17.17) · 기준 PRD v0.6
+- 상태: **Phase 20~22 완료**(TRD v1.1~v1.4) · Phase 23 은 실제 도입에서 동의어 오답이 골든으로 확인될 때만 · 2026-11-02 결정 A1~A11 확정(TRD v1.1 17.17) · 기준 PRD v0.6
 - 범위: 사용자 매뉴얼 36장 「도입 현장 양식」(16종)을 앱 안의 **도입 작업 공간**으로 옮기고, 양식의 칸을 기존 기능
   (설계도 draft·골든셋·성공 지표 목표·계정·데이터 그룹·워크숍)에 잇는다. PRD 5.8 v0.6 "인터뷰 전후 도입 절차"의 후속이다.
 - 앞선 계획: [MVP](OntoBot_project-implementation-plan.md)(Phase 0~8) · [v1](OntoBot_project-v1-implementation-plan.md)(Phase 9~19).

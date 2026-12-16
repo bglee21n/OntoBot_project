@@ -172,6 +172,13 @@ async def test_eval_api(
     assert r.status_code == 201, r.text
     sid = r.json()["id"]
     assert (await client.post("/api/v1/golden-sets", json={"name": name})).status_code == 409
+    # 제한된 권한을 시험하는 역할·문항이 만드는 사람이 읽을 수 없는 타입을 읽게 하지 못한다 —
+    # 평가 결과에 답이 남는다(점검 2026-12-16).
+    beyond = f"NoSuchType{uuid.uuid4().hex[:6]}"
+    r = await client.post(
+        "/api/v1/golden-sets", json={"name": f"{name}-x", "roles": {"probe": [beyond]}}
+    )
+    assert (r.status_code, r.json()["code"]) == (403, "golden_out_of_reach")
     r = await client.post(
         f"/api/v1/golden-sets/{sid}/items",
         json={"key": "k1", "question": "파이프 시설", "expected_status": "ok"},

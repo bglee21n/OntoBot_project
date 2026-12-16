@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Set
 from dataclasses import dataclass
@@ -63,7 +64,9 @@ async def create(
     group_id: int,
     actor_id: int | None,
 ) -> Document:
-    kind, text = extract.extract(filename, data)  # ExtractError 는 호출부가 422 로
+    # PDF 파싱은 CPU 를 오래 쓴다 — 이벤트 루프 밖에서(앱은 워커 하나라 루프가 막히면 전부 멈춘다).
+    # ExtractError 는 호출부가 422 로.
+    kind, text = await asyncio.to_thread(extract.extract, filename, data)
     digest = hashlib.sha256(data).hexdigest()
     existing = await db.scalar(
         select(Document.id).where(Document.group_id == group_id, Document.sha256 == digest)

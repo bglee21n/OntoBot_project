@@ -2,9 +2,9 @@
 
 | 항목      | 내용                                                             |
 | --------- | ---------------------------------------------------------------- |
-| 문서      | 기술 요구사항 문서(TRD) **v1.4** — v1(P1) 구현 확정 · 도입 지원(Phase 20~) 진행 |
-| 작성일    | 2026-10-19 (v0.3: 2026-10-19 — 22절 개정 이력)                  |
-| 기반 PRD  | `OntoBot_project-prd.md` v0.5                                    |
+| 문서      | 기술 요구사항 문서(TRD) **v1.4.1** — v1(P1) 구현 확정 · 도입 지원(Phase 20~) 진행 |
+| 작성일    | 2026-10-19 (최종 개정 v1.4.1: 2026-12-16 — 22절 개정 이력)       |
+| 기반 PRD  | `OntoBot_project-prd.md` v0.6                                    |
 | 상세 범위 | MVP(P0)는 구현 가능한 수준으로, P1 이상은 끼워 넣을 자리(17절)와 v1 착수 결정(17.1)까지 |
 
 ## 1. 목적과 범위
@@ -1144,13 +1144,15 @@ v1(PRD 8절 P1 행) 구현을 마쳤다. 출시 확인은 아래가 전부이고
 | 0005 | IdP                                | OIDC 기본. 사내가 LDAP/AD뿐이면 LDAP 어댑터 추가                                                                     |
 | 0006 | 답변 본문 비스트리밍(검증 후 전송) | 체감 지연이 문제 되면 "검증 중" 표시와 함께 스트리밍 후 교체 방식 검토                                               |
 | 0007 | (대체됨 → 0013) Docker 미사용 | — |
+| 0008 | 인터뷰 워크숍 면담자·추출기 | 다음 질문은 상태기계, LLM 은 평가·되묻기·추출만. gemma4:e4b(대본 7/8, p50 2.1초). 프롬프트·추출 스키마를 바꾸거나 실제 인터뷰 기록이 생기면 다시 잰다 |
+| 0009 | 평가 게이트 | 운영 파이프라인 인프로세스 + 실행기 주입 장애, PR 은 녹화 응답(놓침 = 실패), 실제 모델 게이트는 모델·프롬프트 변경 때 로컬에서 녹화와 함께. 가안 수치는 PRD 7절이 정해지면 고친다 |
+| 0010 | (대체됨 → 0013·0014) WinSW 서비스·릴리스 폴더 | — |
+| 0011 | 부하·용량 | DB 연결 풀 20+10 = 동시 채팅 상한, 지연은 거의 LLM(개발 PC 측정). 동시 사용자 수치는 실제 장비에서 다시 잰다 |
+| 0012 | Action 실행·메일·SMS 발송 | 승인 = 실행(한 트랜잭션 재검증, 실패는 `failed` 기록), 발송은 아웃박스를 커밋 뒤 워커가 최소 한 번, 채널 미설정 = 미리보기에서 막힘. 게이트웨이가 요청 ID 중복 제거를 지원하면 "한 번" 발송으로 |
 | 0013 | Docker(WSL2) 전환 | Windows Server 2022+ WSL2 + Docker Engine, 서명 이미지 번들, ontobotctl. 대상 OS 0단계 점검(WSL 오프라인·GPU·재부팅·포트)이 실패하면 Linux 서버 또는 Ollama 호스트 설치로 재검토 |
 | 0014 | 배포 콘솔 | 앱과 독립된 컨테이너(docker.sock — 관리자 대역·관리자 계정만), 서명 필수, 사전 점검 + 버전 재입력. 이중화·SSO 전용이 되면 재검토 |
 | 0015 | 개발 콘솔 | 개발 PC 127.0.0.1 전용(로그인 없음, Host·Origin·헤더 확인), 명령 정본은 task.py, 배포 콘솔과 실행기 공유. 여러 개발자가 한 빌드 서버를 함께 쓰면 재검토 |
-| 0008 | 인터뷰 워크숍 면담자·추출기 | 다음 질문은 상태기계, LLM 은 평가·되묻기·추출만. gemma4:e4b(대본 7/8, p50 2.1초). 프롬프트·추출 스키마를 바꾸거나 실제 인터뷰 기록이 생기면 다시 잰다 |
-| 0009 | 평가 게이트 | 운영 파이프라인 인프로세스 + 실행기 주입 장애, PR 은 녹화 응답(놓침 = 실패), 실제 모델 게이트는 모델·프롬프트 변경 때 로컬에서 녹화와 함께. 가안 수치는 PRD 7절이 정해지면 고친다 |
 | 0016 | 문서 검색 임베딩 | bge-m3(한국어 문항 1위 25/28), 모델별 부분 HNSW, 점수로 답 없음을 가르지 않음. 모델을 바꾸면 `spike_embed.py` 로 다시 재고 모든 청크를 다시 임베딩 |
-| 0012 | Action 실행·메일·SMS 발송 | 승인 = 실행(한 트랜잭션 재검증, 실패는 `failed` 기록), 발송은 아웃박스를 커밋 뒤 워커가 최소 한 번, 채널 미설정 = 미리보기에서 막힘. 게이트웨이가 요청 ID 중복 제거를 지원하면 "한 번" 발송으로 |
 
 ## 22. 개정 이력
 
@@ -1161,8 +1163,25 @@ v1(PRD 8절 P1 행) 구현을 마쳤다. 출시 확인은 아래가 전부이고
 | v0.3 | 2026-10-19 | Docker 미사용 — Windows Server 네이티브 설치·서비스 등록, 오프라인 번들 구성 변경, 통합 테스트는 로컬 설치 DB의 테스트 전용 DB·인스턴스, CI도 Docker 없이(ADR-0007) |
 | v0.4 | 2026-10-20 | Phase 1 구현 반영 — `user_session`·`auth_request` 표, `app_user` 로컬 계정 컬럼, `/auth/providers`·`/auth/local/login`·버전 비교(`/diff`) 엔드포인트, 감사 로그 추가 전용은 DB 트리거로도 강제 |
 | v0.5 | 2026-10-20 | Phase 1.5 스파이크 반영(ADR-0004) — `cannot_answer`, 참조 값 실재 대조 범위, 데이터 블록 형식, 평균 반올림, 사실 문장 판정 전 조건 값 제외, 깨진 인용 기록 |
+| v0.6 | 2026-10-20 | Phase 2 구현 반영 — 동기화 병합 규칙(행 실패 = 실행 실패, 원천별 삭제 표시, 링크 삭제 순서, 자료형 있는 워터마크), `secret_ref` 형식, stub 노드, 투영 묶음·재시도, 재구축 절차. 세션은 `async with session_scope()` 로만 연다(열린 트랜잭션이 `CREATE INDEX CONCURRENTLY` 를 막은 실측) |
+| v0.7 | 2026-10-20 | Phase 3·4 구현 반영 — `traverse` 의미(1홉 조건의 AND, 최대 3)와 실행 방식(PG pk 집합 → Neo4j EXISTS → PG), 링크 권한은 `forbidden`, `context_refs` 범위, FK 이름 → `traverse` 결정론적 재작성, 질문 숫자 반영 검사(`query.coverage`), 재계획 오류 일괄 전달, `message.meta`, `llm_calls` 본문 미저장(Phase 5 까지), SSE `done.conversation_id`·이벤트 순서·`ChatEvents`, 근거 카드 404(권한 없음 = 없음). 측정은 ADR-0004 Phase 4 보강 |
+| v0.8 | 2026-10-20 | Phase 5 구현 반영 — 외부 공급자 PII 가역 토큰화의 대상 값·규칙, 호출 기록 마스킹 저장, 어댑터 셋(SDK 없이 HTTP), 관리 API 형태와 규칙(자기 잠금 방지·세션 폐기·권한 집합 교체), 감사 이벤트 추가, 보존 기간 설정·작업(감사 로그 제외), JSON 로그·요청 ID |
+| v0.9 | 2026-10-20 | Phase 6 구현 반영(ADR-0008) — 주제에 "찾아보는 질문" 추가, 채워짐 판정·되묻기 상한, 추출 입력·근거 id 는 서버, 같은 요소 정확 일치 병합, 턴 실패 규칙, 골든 질의 거르기(주제·면담자 질문), 확정 검증, 게시 합치기 규칙(정확 일치·충돌은 게시 차단), `interview_session.title`·`published_version_id`, `golden_item.expected_answer`, 세션 조회 엔드포인트, 감사 이벤트 |
+| v0.10 | 2026-10-20 | Phase 7 구현 반영(ADR-0009) — 러너 권한(평가 전용 역할 `golden_set.roles`)·장애 주입 지점(실행기)·`graph_down` 은 실제 드라이버, 녹화 응답 카세트(놓침 = 실패), 게이트 판정 규칙(불변식 None 통과·가안 None 실패), 권한 위반은 객체 근거만, 고아 실행 닫기, 골든셋 팩 형식·적재 규칙, `golden_item`·`golden_set`·`eval_result` 컬럼 추가, 평가 API 권한(챗봇 빌더·모델러) |
+| v0.11 | 2026-10-20 | Phase 8 구현 반영(ADR-0010·0011) — `/readyz` 판정 규칙(`ok`/`degraded`/`unavailable`, 외부 LLM 은 호출하지 않음), 설치본 프론트 서빙(`ONTOBOT_FRONTEND_DIST`), DB 연결 풀 설정(동시 채팅 상한), 오프라인 번들 구성·WinSW 서비스·릴리스 폴더 + `current` 정션 업그레이드·롤백(롤백 DB 는 업그레이드 직전 `pg_dump` 복원, 내림 마이그레이션 미사용), 부하 측정 결과 |
+| v0.12 | 2026-10-20 | v1 착수 결정(17.1) — 편집 레이어는 조회 조건에도 적용, Action·Function 은 온톨로지 문서에, Action 부수효과는 앱 알림·메일·SMS(사내 게이트웨이, 아웃박스 발송, 사용자 결정), 파라미터 검증·멱등성, 선언형 Function, 속성·행 권한, 감사 해시 체인, 임베딩·문서 인용, 폐쇄망 설정과 음성 입력 비활성화(사용자 결정), 공개 API 키. 2절 가정 표에 Action 부수효과·폐쇄망 여부 추가 |
+| v0.13 | 2026-10-20 | Phase 9 구현 반영 — 편집 레이어 덮어 읽기(reader 파생 행, 조회 조건·집계·참조 대조 모두), 충돌 판정 규칙·편집당 살아 있는 충돌 하나, 재편집·해제 규칙, 값 계보, 객체·충돌·편집 해제 API, 감사 이벤트 2종, Action 변경 금지에 제목 속성 추가(17.1-3) |
+| v0.14 | 2026-10-20 | Phase 10 구현 반영(ADR-0012) — 17.2 Action 실행: `action_type`·`action_run`·`notification`·`notification_delivery` 표, `app_user` 연락처, 정의 모양과 게시 전 검사, 미리보기 → 승인 = 실행(재검증) → 롤백(정정 발송) 흐름, 권한 판정, 발송 아웃박스(최소 한 번·재시도·채널 꺼짐 = 막힘), API·감사 이벤트. 17.1-4 의 아웃박스 표 이름을 `notification_delivery` 로 정정 |
+| v0.15 | 2026-10-20 | Phase 11 구현 반영 — 17.3 채팅에서 Action: 플래너 `kind: action`·`ActionProposal`, 요청할 수 있는 Action 만 요약에, 대상·값 대조 규칙(질문·맥락에 그대로, pk → 제목 정확 일치, 후보), 재계획 뒤 확인 사항, 채팅 API 가 미리보기 기록(`origin=chat`). 7.3 상태 `action_preview`, 14.2 SSE `action_preview`, 13.1·13.2 지표 `action_param_accuracy`(가안·optional)·`action_fabrications`(불변식) |
 | v0.16 | 2026-10-20 | Docker(WSL2) 전환·배포 콘솔(ADR-0013·0014, ADR-0007·0010 대체) — 2절 설치 수단, 3절 테스트·패키징, 16.1 디렉터리(`deployer/`·`deploy/docker/`), 19절 통합·배포 테스트(컨테이너), 21절 ADR 표. PostgreSQL 정렬을 builtin `C.UTF-8` 로 고정(플랫폼별 한글 정렬 차이로 카세트 키가 바뀌던 문제). `GET /admin/system`(버전·배포 콘솔 링크), 감사 이벤트 `deploy.*` |
 | v0.17 | 2026-10-21 | 개발 콘솔(ADR-0015) — 16.1 디렉터리(`devconsole/`·`opsjobs/`), 21절 ADR 표. 배포 콘솔 작업 실행기를 공유 패키지 `opsjobs` 로 옮김(동작 같음, 출력의 색 코드 제거) |
+| v0.18 | 2026-10-30 | Phase G1 스키마 그래프 편집기 — 정의 문서에 `deprecated`(객체 타입·링크 타입, 거짓이면 정규 표현·내보내기에서 빠져 기존 `content_hash` 유지). 플래너 요약·계획 검증은 폐기 요소를 뺀 문서(`OntologyDocument.active()`)를 본다(폐기 타입 = 없는 것, 권한 없음 아님). 폐기 타입을 대상으로 하는 Action 은 게시 전 검사 문제. `ontology_layout`(그래프 노드 위치 — 정의 밖, 감사 없음, draft 생성 때 부모 배치 복사), `GET/PUT /ontology/versions/{id}/layout`, 영향 분석 `GET /ontology/versions/{id}/references`(`ontology/impact.py` 첫 조각 — 문서 안 참조·매핑·골든 문항 id·데이터 존재만, 설정·본문·값 없음). `VersionSummary.created_by`·`created_by_name`. 마이그레이션 0009 |
+| v0.19 | 2026-10-30 | Phase 12 Function(17.4) — `FunctionDef`(인자·집계 내부 조회·식 트리·결과)를 정의 문서에, `function_type` 표(마이그레이션 0010), 게시 전 검사(연산자 표 `OPS_BY_TYPE` 를 계획 검증과 공유), 요약에 실을 조건(내부 타입 모두 읽기), 플래너 `kind: function`(`FunctionPlannerOutput` — Function 이 없으면 스키마·프롬프트 그대로), 바인드·권한(`forbidden`)·인자 ↔ 질문 두 방향 대조, 실행기 공유·실패 전파, 그룹 키 맞춤·`Decimal` 계산·서버 반올림, 근거 행(내부 조회 값·결과·입력 조건), 조건 문장, API·화면. 17절 표의 5.10 행 갱신 |
+| v0.20 | 2026-10-30 | Phase 13 — 17.5 v1 운영 지표(`GET /admin/metrics`, 성공률·거부율 정의, 요청자 거둠 분리), 근거 이벤트 `citations[].values`(집계·Function 행의 대조 값 — 근거 카드), Function 문제 배지 위치, `job` 기한은 DB 시계로만(간헐 실패 원인) |
+| v0.21 | 2026-10-30 | 성공 지표 목표를 관리자 설정으로(17.5 — `ops_target`·`/admin/targets`, 마이그레이션 0011, 측정값 출처: 평가는 재생 제외·운영은 트레이스, 게이트와 분리), 스키마 그래프 옆 패널의 Action·Function 편집 |
+| v0.22 | 2026-10-30 | Phase 14a 데이터 그룹(17.6) — 역할 = 화면·기능, 그룹 = 데이터 권한(사용자 결정). `data_group`·`group_member`·`group_type_permission`·`group_link_permission`(마이그레이션 0012, `type_permission` 이전·제거), 합집합 판정, Action 요청에 편집 권한, 그룹 관리 API·화면, SSO 그룹 클레임 연동(기본 꺼짐), CLI·시드·설치 스크립트 |
+| v0.23 | 2026-10-31 | Phase 14b 속성 숨김·행 정책(17.7) — `group_property_hide`·`group_row_policy`·`golden_set.restrictions`(마이그레이션 0013), 합집합 규칙(`rbac.merge`), 보이는 문서(`without_properties`), 컴파일러 행 정책 주입(닫힌 쪽 실패), 근거 카드·Action 쓰기 정책, 관리 화면, 평가 침투 문항 |
+| v0.24 | 2026-10-31 | Phase 14c 감사 로그 해시 체인(17.8) — `seq`·`hash`·`audit_chain_head`·트리거·해시 함수(마이그레이션 0014, 기존 행 채움), 검증(끊김 6종, 보고만)·매일 작업·CLI·관리 화면 |
 | v0.25 | 2026-10-31 | Phase 16a 문서 등록·색인(17.9) — `document`·`document_chunk`(마이그레이션 0018), 문서 = 데이터 그룹 소유, 글 추출(txt·md·PDF 글자 층, HWP 제외)·겹침 없는 청크·`embedder` 역할·임베딩 작업, pgvector 를 `extensions` 스키마에 |
 | v0.26 | 2026-10-31 | Phase 16b 임베딩 측정(ADR-0016) — `embedder` = `bge-m3` 확정, 모델별 부분 HNSW 인덱스(`documents.vector_index`, 런타임 DDL), 임베딩 점수로 답 없음을 가르지 않는다 |
 | v0.27 | 2026-10-31 | Phase 16c 문서 ↔ 객체 링크(17.10) — `document_link`(0019), 본문의 제목·pk 정확 일치 후보(찾는 사람 권한, 긴 이름 안의 짧은 이름 제외) → 모델러 확정·거부, 근거 카드 "관련 문서" |
@@ -1173,27 +1192,11 @@ v1(PRD 8절 P1 행) 구현을 마쳤다. 출시 확인은 아래가 전부이고
 | v0.32 | 2026-10-31 | Phase 18b 인터뷰 병합(17.15) — 세션 간 이름 정확 일치 후보(일치·충돌·한 세션만, 같은 표시 이름 알림), 모델러가 제출 세션 여럿을 draft 하나로(`publish_many`) |
 | v0.33 | 2026-10-31 | Phase 18c 샘플 데이터 시연(17.16) — 버전별 격리 스키마 `demo_v<id>`·`search_path` 주입 하나로 운영 파이프라인 그대로 질의, CSV 샘플 행(전체 실패 규칙), 그래프 없음 |
 | **v1.0** | 2026-10-31 | **v1(P1) 구현 확정**(Phase 19) — 출시 확인 20.1(게이트·부하·설치 → 업그레이드 → 롤백 왕복), 업그레이드가 새 LLM 역할·모델을 빠뜨리는 문제 수정(`ontobotctl` 설정 차이 알림·`--with-models`·`embedder_not_configured`), ADR-0016 을 21절에, 기반 PRD v0.5 |
-| v1.0.2 | 2026-11-01 | 9.1 보안 점검 반영 — 로컬 로그인 실패 잠금(5분 안에 아이디별 5회·접속 주소별 30회, `429 login_locked` — 배포 콘솔에는 있었으나 앱에 없었다), 응답 보안 헤더(클릭재킹·자료형 추측 방지), SSO `return_to` 의 제어 문자 거부. 의존성 점검: Python(앱·배포 콘솔·개발 콘솔) 알려진 취약점 0, npm 운영 의존성 0(개발 도구 eslint 의 minimatch 중간 등급 1 — 배포물에 들어가지 않음) |
-| v1.4 | 2026-11-02 | 17.17 빠진 보내기·자산화 보강 — 흔들리는 말 → 목록 값 더하기(`API 이름` 열), 36.8 설계도 후보 참고, 36.4 찾아보는 질문 → 골든 후보, 36.6 `SSO 그룹 ID` → 그룹 `external_id`(비었을 때만), 합성 예시 CSV 올리기·검사·zip seed/(`engagement_seed`, 마이그레이션 0024) |
-| v1.3 | 2026-11-02 | 17.17 Phase 22 파일럿 판단(`engagement_decision`, 마이그레이션 0023 — 실제 모델 평가·불변식·게이트가 맞지 않으면 보류만)·자산화 내보내기 zip(설계도·확정 골든·사람 정보 뺀 양식, 객체 행 없음) |
-| v1.2 | 2026-11-02 | 17.17 Phase 21 양식 → 제품 보내기 — 미리보기·지문·적용(`adoption.bridges`·`send`), 용어집 → draft·질문 → 도입 골든셋·성공 지표 → 목표·이해관계자 → 계정·그룹, 인터뷰 잇기(마이그레이션 0022: `golden_item.source` 에 `adoption`, `interview_session.engagement_id`), 36.6 에 `OntoBot 아이디` 열 |
-| v1.1 | 2026-11-02 | 17.17 도입 지원 — 착수 전 결정 A1~A11 확정, Phase 20 도입 작업 공간(`engagement`·`engagement_sheet`·`engagement_member`, 마이그레이션 0021, 양식 16종 선언·판 비교 저장·진행 판정·구성원 권한) |
-| v1.0.3 | 2026-11-02 | 17.4 Function 집계 대조 — 질문이 묻는 평균·합계·최대·최소를 계산하지 않는 Function 을 부르면 재계획(골든 fn05·fn06 추가, 실제 모델 게이트 통과·카세트 재녹화) |
 | v1.0.1 | 2026-10-31 | 8.2-3 인용 대조에서 조회 조건 값 제외 — 매뉴얼 촬영에서 건수 2인데 "2 이하인 철탑은 1개입니다 [[q:1#value]]"가 ① 을 받음(문장의 조건 값 2가 결과 값 2를 증명). 조건 값은 값마다 한 번씩(숫자 경계) 걷어 내고, 인용 속성이 대상 필터의 속성이면 그 조건 값은 남긴다(`GroundingContext.field_conditions`). 평가 재생은 변경 전후 같음(정답률 0.9706·등급 ①25 ②1 ③2) |
-| v0.24 | 2026-10-31 | Phase 14c 감사 로그 해시 체인(17.8) — `seq`·`hash`·`audit_chain_head`·트리거·해시 함수(마이그레이션 0014, 기존 행 채움), 검증(끊김 6종, 보고만)·매일 작업·CLI·관리 화면 |
-| v0.23 | 2026-10-31 | Phase 14b 속성 숨김·행 정책(17.7) — `group_property_hide`·`group_row_policy`·`golden_set.restrictions`(마이그레이션 0013), 합집합 규칙(`rbac.merge`), 보이는 문서(`without_properties`), 컴파일러 행 정책 주입(닫힌 쪽 실패), 근거 카드·Action 쓰기 정책, 관리 화면, 평가 침투 문항 |
-| v0.22 | 2026-10-30 | Phase 14a 데이터 그룹(17.6) — 역할 = 화면·기능, 그룹 = 데이터 권한(사용자 결정). `data_group`·`group_member`·`group_type_permission`·`group_link_permission`(마이그레이션 0012, `type_permission` 이전·제거), 합집합 판정, Action 요청에 편집 권한, 그룹 관리 API·화면, SSO 그룹 클레임 연동(기본 꺼짐), CLI·시드·설치 스크립트 |
-| v0.21 | 2026-10-30 | 성공 지표 목표를 관리자 설정으로(17.5 — `ops_target`·`/admin/targets`, 마이그레이션 0011, 측정값 출처: 평가는 재생 제외·운영은 트레이스, 게이트와 분리), 스키마 그래프 옆 패널의 Action·Function 편집 |
-| v0.20 | 2026-10-30 | Phase 13 — 17.5 v1 운영 지표(`GET /admin/metrics`, 성공률·거부율 정의, 요청자 거둠 분리), 근거 이벤트 `citations[].values`(집계·Function 행의 대조 값 — 근거 카드), Function 문제 배지 위치, `job` 기한은 DB 시계로만(간헐 실패 원인) |
-| v0.19 | 2026-10-30 | Phase 12 Function(17.4) — `FunctionDef`(인자·집계 내부 조회·식 트리·결과)를 정의 문서에, `function_type` 표(마이그레이션 0010), 게시 전 검사(연산자 표 `OPS_BY_TYPE` 를 계획 검증과 공유), 요약에 실을 조건(내부 타입 모두 읽기), 플래너 `kind: function`(`FunctionPlannerOutput` — Function 이 없으면 스키마·프롬프트 그대로), 바인드·권한(`forbidden`)·인자 ↔ 질문 두 방향 대조, 실행기 공유·실패 전파, 그룹 키 맞춤·`Decimal` 계산·서버 반올림, 근거 행(내부 조회 값·결과·입력 조건), 조건 문장, API·화면. 17절 표의 5.10 행 갱신 |
-| v0.18 | 2026-10-30 | Phase G1 스키마 그래프 편집기 — 정의 문서에 `deprecated`(객체 타입·링크 타입, 거짓이면 정규 표현·내보내기에서 빠져 기존 `content_hash` 유지). 플래너 요약·계획 검증은 폐기 요소를 뺀 문서(`OntologyDocument.active()`)를 본다(폐기 타입 = 없는 것, 권한 없음 아님). 폐기 타입을 대상으로 하는 Action 은 게시 전 검사 문제. `ontology_layout`(그래프 노드 위치 — 정의 밖, 감사 없음, draft 생성 때 부모 배치 복사), `GET/PUT /ontology/versions/{id}/layout`, 영향 분석 `GET /ontology/versions/{id}/references`(`ontology/impact.py` 첫 조각 — 문서 안 참조·매핑·골든 문항 id·데이터 존재만, 설정·본문·값 없음). `VersionSummary.created_by`·`created_by_name`. 마이그레이션 0009 |
-| v0.15 | 2026-10-20 | Phase 11 구현 반영 — 17.3 채팅에서 Action: 플래너 `kind: action`·`ActionProposal`, 요청할 수 있는 Action 만 요약에, 대상·값 대조 규칙(질문·맥락에 그대로, pk → 제목 정확 일치, 후보), 재계획 뒤 확인 사항, 채팅 API 가 미리보기 기록(`origin=chat`). 7.3 상태 `action_preview`, 14.2 SSE `action_preview`, 13.1·13.2 지표 `action_param_accuracy`(가안·optional)·`action_fabrications`(불변식) |
-| v0.14 | 2026-10-20 | Phase 10 구현 반영(ADR-0012) — 17.2 Action 실행: `action_type`·`action_run`·`notification`·`notification_delivery` 표, `app_user` 연락처, 정의 모양과 게시 전 검사, 미리보기 → 승인 = 실행(재검증) → 롤백(정정 발송) 흐름, 권한 판정, 발송 아웃박스(최소 한 번·재시도·채널 꺼짐 = 막힘), API·감사 이벤트. 17.1-4 의 아웃박스 표 이름을 `notification_delivery` 로 정정 |
-| v0.13 | 2026-10-20 | Phase 9 구현 반영 — 편집 레이어 덮어 읽기(reader 파생 행, 조회 조건·집계·참조 대조 모두), 충돌 판정 규칙·편집당 살아 있는 충돌 하나, 재편집·해제 규칙, 값 계보, 객체·충돌·편집 해제 API, 감사 이벤트 2종, Action 변경 금지에 제목 속성 추가(17.1-3) |
-| v0.12 | 2026-10-20 | v1 착수 결정(17.1) — 편집 레이어는 조회 조건에도 적용, Action·Function 은 온톨로지 문서에, Action 부수효과는 앱 알림·메일·SMS(사내 게이트웨이, 아웃박스 발송, 사용자 결정), 파라미터 검증·멱등성, 선언형 Function, 속성·행 권한, 감사 해시 체인, 임베딩·문서 인용, 폐쇄망 설정과 음성 입력 비활성화(사용자 결정), 공개 API 키. 2절 가정 표에 Action 부수효과·폐쇄망 여부 추가 |
-| v0.11 | 2026-10-20 | Phase 8 구현 반영(ADR-0010·0011) — `/readyz` 판정 규칙(`ok`/`degraded`/`unavailable`, 외부 LLM 은 호출하지 않음), 설치본 프론트 서빙(`ONTOBOT_FRONTEND_DIST`), DB 연결 풀 설정(동시 채팅 상한), 오프라인 번들 구성·WinSW 서비스·릴리스 폴더 + `current` 정션 업그레이드·롤백(롤백 DB 는 업그레이드 직전 `pg_dump` 복원, 내림 마이그레이션 미사용), 부하 측정 결과 |
-| v0.10 | 2026-10-20 | Phase 7 구현 반영(ADR-0009) — 러너 권한(평가 전용 역할 `golden_set.roles`)·장애 주입 지점(실행기)·`graph_down` 은 실제 드라이버, 녹화 응답 카세트(놓침 = 실패), 게이트 판정 규칙(불변식 None 통과·가안 None 실패), 권한 위반은 객체 근거만, 고아 실행 닫기, 골든셋 팩 형식·적재 규칙, `golden_item`·`golden_set`·`eval_result` 컬럼 추가, 평가 API 권한(챗봇 빌더·모델러) |
-| v0.9 | 2026-10-20 | Phase 6 구현 반영(ADR-0008) — 주제에 "찾아보는 질문" 추가, 채워짐 판정·되묻기 상한, 추출 입력·근거 id 는 서버, 같은 요소 정확 일치 병합, 턴 실패 규칙, 골든 질의 거르기(주제·면담자 질문), 확정 검증, 게시 합치기 규칙(정확 일치·충돌은 게시 차단), `interview_session.title`·`published_version_id`, `golden_item.expected_answer`, 세션 조회 엔드포인트, 감사 이벤트 |
-| v0.8 | 2026-10-20 | Phase 5 구현 반영 — 외부 공급자 PII 가역 토큰화의 대상 값·규칙, 호출 기록 마스킹 저장, 어댑터 셋(SDK 없이 HTTP), 관리 API 형태와 규칙(자기 잠금 방지·세션 폐기·권한 집합 교체), 감사 이벤트 추가, 보존 기간 설정·작업(감사 로그 제외), JSON 로그·요청 ID |
-| v0.7 | 2026-10-20 | Phase 3·4 구현 반영 — `traverse` 의미(1홉 조건의 AND, 최대 3)와 실행 방식(PG pk 집합 → Neo4j EXISTS → PG), 링크 권한은 `forbidden`, `context_refs` 범위, FK 이름 → `traverse` 결정론적 재작성, 질문 숫자 반영 검사(`query.coverage`), 재계획 오류 일괄 전달, `message.meta`, `llm_calls` 본문 미저장(Phase 5 까지), SSE `done.conversation_id`·이벤트 순서·`ChatEvents`, 근거 카드 404(권한 없음 = 없음). 측정은 ADR-0004 Phase 4 보강 |
-| v0.6 | 2026-10-20 | Phase 2 구현 반영 — 동기화 병합 규칙(행 실패 = 실행 실패, 원천별 삭제 표시, 링크 삭제 순서, 자료형 있는 워터마크), `secret_ref` 형식, stub 노드, 투영 묶음·재시도, 재구축 절차. 세션은 `async with session_scope()` 로만 연다(열린 트랜잭션이 `CREATE INDEX CONCURRENTLY` 를 막은 실측) |
+| v1.0.2 | 2026-11-01 | 9.1 보안 점검 반영 — 로컬 로그인 실패 잠금(5분 안에 아이디별 5회·접속 주소별 30회, `429 login_locked` — 배포 콘솔에는 있었으나 앱에 없었다), 응답 보안 헤더(클릭재킹·자료형 추측 방지), SSO `return_to` 의 제어 문자 거부. 의존성 점검: Python(앱·배포 콘솔·개발 콘솔) 알려진 취약점 0, npm 운영 의존성 0(개발 도구 eslint 의 minimatch 중간 등급 1 — 배포물에 들어가지 않음) |
+| v1.0.3 | 2026-11-02 | 17.4 Function 집계 대조 — 질문이 묻는 평균·합계·최대·최소를 계산하지 않는 Function 을 부르면 재계획(골든 fn05·fn06 추가, 실제 모델 게이트 통과·카세트 재녹화) |
+| v1.1 | 2026-11-02 | 17.17 도입 지원 — 착수 전 결정 A1~A11 확정, Phase 20 도입 작업 공간(`engagement`·`engagement_sheet`·`engagement_member`, 마이그레이션 0021, 양식 16종 선언·판 비교 저장·진행 판정·구성원 권한) |
+| v1.2 | 2026-11-02 | 17.17 Phase 21 양식 → 제품 보내기 — 미리보기·지문·적용(`adoption.bridges`·`send`), 용어집 → draft·질문 → 도입 골든셋·성공 지표 → 목표·이해관계자 → 계정·그룹, 인터뷰 잇기(마이그레이션 0022: `golden_item.source` 에 `adoption`, `interview_session.engagement_id`), 36.6 에 `OntoBot 아이디` 열 |
+| v1.3 | 2026-11-02 | 17.17 Phase 22 파일럿 판단(`engagement_decision`, 마이그레이션 0023 — 실제 모델 평가·불변식·게이트가 맞지 않으면 보류만)·자산화 내보내기 zip(설계도·확정 골든·사람 정보 뺀 양식, 객체 행 없음) |
+| v1.4 | 2026-11-02 | 17.17 빠진 보내기·자산화 보강 — 흔들리는 말 → 목록 값 더하기(`API 이름` 열), 36.8 설계도 후보 참고, 36.4 찾아보는 질문 → 골든 후보, 36.6 `SSO 그룹 ID` → 그룹 `external_id`(비었을 때만), 합성 예시 CSV 올리기·검사·zip seed/(`engagement_seed`, 마이그레이션 0024) |
+| v1.4.1 | 2026-12-16 | 폴더별 점검(docs/dev/folder-audit-2026-12-16.md) 반영 — 편집 충돌·편집 해제·Action 실행 기록(공개 API 포함)에 질의와 같은 권한(속성 숨김·읽기 행 정책, `query.visibility`), 편집 해제는 타입 편집 + 쓰기 행 정책, 승인 때 요청자 권한 재검증, SSO state 를 브라우저 쿠키에 묶음(로그인 CSRF), 피드백 목록은 보는 사람의 데이터 권한으로(판정 못 하면 숨김), 골든셋 역할·역할 정한 문항은 만드는 사람이 읽는 타입 안, DB 그룹 `test_role` 은 그룹 권한 전부(숨김·행 정책), 문서 경로 PII(PII 제목)·Function·집계 그룹 키 PII 를 `protect`, 앞선 호출 기록 소급 마스킹, 근거 대조·질문 숫자 검사의 숫자 경계, "마지막 실제 실행" 정의 하나(`targets.real_runs`), draft 편집은 버전 행 잠금, PDF 는 루프 밖·쪽 수 상한 |

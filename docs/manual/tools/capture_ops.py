@@ -330,7 +330,7 @@ def ch_users(c: Ctx) -> None:
     with c.app("lee.modeler") as lee, c.app() as pg:
         admin_users(pg)
         row = _user_row(pg, "lee.modeler")
-        row.locator("label.check", has_text="domain_expert").locator("input").click()
+        row.locator("label.check", has_text="현업 전문가").locator("input").click()
         pg.wait_for_timeout(300)
         s.shot(pg, "role-changed", clip=row, marks=[(row.get_by_role("button", name="역할 저장"), 1, "right")])
         row.get_by_role("button", name="역할 저장").click()

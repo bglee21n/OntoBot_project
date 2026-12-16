@@ -101,3 +101,27 @@ async def test_gateway_reports_unavailable_provider_honestly(
     with pytest.raises(LlmUnavailable):
         await llm.complete("answerer", MESSAGES)
     assert llm.calls[0].ok is False and "HTTPStatusError" in (llm.calls[0].error or "")
+
+
+async def test_values_protected_later_are_masked_in_earlier_call_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 플래너 호출은 계획을 검증한 뒤에야 그 요청의 PII 값을 안다 — 앞서 남긴 기록도 가려야 한다.
+    def echo(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        said = body["messages"][-1]["content"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"{said} 확인"}}]})
+
+    monkeypatch.setattr(openai_compat, "transport", httpx.MockTransport(echo))
+    cfg = LlmConfig.model_validate(
+        {
+            "providers": {"c": {"adapter": "openai_compat", "base_url": "http://x/v1"}},
+            "roles": {"planner": {"provider": "c", "model": "m"}},
+        }
+    )
+    llm = LLMGateway(cfg)
+    await llm.complete("planner", [Message("user", "담당자 홍길동인 시설")])
+    assert "홍길동" in llm.calls[0].messages[-1]["content"]
+    llm.protect(["홍길동"])
+    assert "홍길동" not in llm.calls[0].messages[-1]["content"]
+    assert "홍길동" not in llm.calls[0].output

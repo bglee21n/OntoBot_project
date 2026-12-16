@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 from datetime import timedelta
 
@@ -120,6 +121,10 @@ def _front(settings: Settings, path: str) -> str:
     return f"{settings.frontend_base_url.rstrip('/')}{path}"
 
 
+# 로그인을 시작한 브라우저 표시 — 콜백의 state 가 이 쿠키 값과 같아야 한다(로그인 CSRF 방지).
+OIDC_STATE_COOKIE = "ontobot_oidc_state"
+
+
 @router.get("/login", response_class=RedirectResponse, status_code=302)
 async def oidc_login(
     db: Db, settings: SettingsDep, return_to: str | None = None
@@ -127,15 +132,27 @@ async def oidc_login(
     if not settings.oidc_enabled:
         raise ProblemError(404, "SSO 로그인이 설정되지 않았습니다", code="oidc_disabled")
     try:
-        url = await oidc.begin(db, settings, return_to)
+        url, state = await oidc.begin(db, settings, return_to)
     except Exception as e:  # IdP 접속 불가 — 화면으로 돌려보내 실패를 밝힌다
         log.exception("OIDC 로그인 시작 실패")
         raise ProblemError(502, "SSO 서버에 연결할 수 없습니다", code="oidc_unavailable") from e
-    return RedirectResponse(url, status_code=302)
+    response = RedirectResponse(url, status_code=302)
+    # IdP 에서 돌아오는 것은 다른 사이트에서 온 최상위 GET 이동이라 SameSite=Lax 쿠키가 실린다.
+    response.set_cookie(
+        OIDC_STATE_COOKIE,
+        state,
+        max_age=settings.oidc_login_ttl_seconds,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/",
+    )
+    return response
 
 
 @router.get("/callback", response_class=RedirectResponse, status_code=302)
 async def oidc_callback(
+    request: Request,
     db: Db,
     settings: SettingsDep,
     code: str | None = None,
@@ -143,12 +160,18 @@ async def oidc_callback(
     error: str | None = None,
 ) -> RedirectResponse:
     failed = RedirectResponse(_front(settings, "/login?error=sso_failed"), status_code=302)
-    if error or not code or not state:
+    failed.delete_cookie(OIDC_STATE_COOKIE, path="/")
+    bound = request.cookies.get(OIDC_STATE_COOKIE, "")
+    reason = error or ("missing code/state" if not code or not state else None)
+    if reason is None and not hmac.compare_digest(bound.encode(), (state or "").encode()):
+        # 이 브라우저가 시작하지 않은 로그인이다 — state 를 쓰지 않고 거절한다(로그인 CSRF).
+        reason = "state not bound to this browser"
+    if reason is not None or not code or not state:
         audit.record(
             db,
             audit.LOGIN_FAILED,
             actor_id=None,
-            payload={"method": "oidc", "reason": error or "missing code/state"},
+            payload={"method": "oidc", "reason": reason},
         )
         return failed
     try:
@@ -174,5 +197,6 @@ async def oidc_callback(
         payload={"method": "oidc", "first_login": done.created},
     )
     response = RedirectResponse(_front(settings, done.return_to), status_code=302)
+    response.delete_cookie(OIDC_STATE_COOKIE, path="/")
     set_session_cookie(response, settings, issued)
     return response

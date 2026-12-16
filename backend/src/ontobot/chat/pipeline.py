@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ontobot.actions import params as action_params
 from ontobot.chat import answerer, templates
+from ontobot.documents.pii import mentioned_pii_titles
 from ontobot.functions import binding as fn_binding
 from ontobot.functions import evaluator as fn_evaluator
 from ontobot.functions import runner as fn_runner
@@ -41,12 +42,13 @@ from ontobot.grounding.grader import GradeResult, grade
 from ontobot.grounding.types import Evidence, GroundingContext
 from ontobot.llm.gateway import LLMGateway, LlmUnavailable
 from ontobot.llm.structured import StructuredOutputError
+from ontobot.ontology.models import OntologyDocument
 from ontobot.ontology.registry import PublishedSchema
 from ontobot.ontology.summary import schema_summary
 from ontobot.query import conditions, planner, records
 from ontobot.query.coverage import coverage_errors, uncovered_in
 from ontobot.query.executor import ExecResult, execute_plan
-from ontobot.query.plan import FullPlannerOutput, FunctionCall
+from ontobot.query.plan import AGG_VALUE, FullPlannerOutput, FunctionCall
 from ontobot.query.references import (
     check_raw_references,
     check_references,
@@ -218,13 +220,32 @@ def _pii_values(vp: ValidatedPlan, rs: records.RecordSet | None = None) -> list[
             out += [str(v) for v in (f.value if isinstance(f.value, tuple) else (f.value,))]
     if rs is not None:
         pii = {p.api_name for p in vp.target.properties if p.pii_kind}
-        out += [
-            f.display for r in rs.records for f in r.fields if f.name in pii and f.raw is not None
-        ]
-        out += [
-            str(f.raw) for r in rs.records for f in r.fields if f.name in pii and f.raw is not None
-        ]
+        # PII 속성의 최소·최대(예: 생년월일)는 집계 값 칸에 원값이 든다.
+        agg = vp.aggregate
+        if agg is not None and agg.prop is not None and agg.prop.pii_kind:
+            pii.add(AGG_VALUE)
+        out += _field_values(rs, pii)
     return out
+
+
+def _field_values(rs: records.RecordSet, names: Set[str]) -> list[str]:
+    """레코드에서 ``names`` 칸의 값(원값과 표시값)."""
+    out: list[str] = []
+    for r in rs.records:
+        for f in r.fields:
+            if f.name in names and f.raw is not None:
+                out += [str(f.raw), f.display]
+    return out
+
+
+def _function_pii(vf: fn_binding.ValidatedFunction, rs: records.RecordSet) -> list[str]:
+    """Function 결과의 PII 값 — PII 속성으로 묶은 그룹 키와 PII 속성의 최소·최대."""
+    names = {g.api_name for g in vf.group_by if g.pii_kind}
+    for b in vf.queries:
+        agg = b.plan.aggregate
+        if agg is not None and agg.prop is not None and agg.prop.pii_kind:
+            names.add(b.query.api_name)
+    return _field_values(rs, names)
 
 
 def _evidence(
@@ -475,7 +496,15 @@ async def run(
             return _action(res, planned)
         if isinstance(planned, DocumentSearch):
             return await _run_documents(
-                db, llm, documents, question, res, timer, emit, grade2_enabled=grade2_enabled
+                db,
+                llm,
+                documents,
+                question,
+                res,
+                timer,
+                emit,
+                grade2_enabled=grade2_enabled,
+                ontology=schema.document if schema is not None else None,
             )
         if isinstance(planned, fn_binding.ValidatedFunction):
             return await _run_function(
@@ -603,6 +632,9 @@ async def _run_function(
         res.status, res.grade, res.answer = "empty", 1, templates.empty(res.conditions)
         return res
     rs = fn_evaluator.build(vf, ex.rows)
+    # 결과 행의 PII(그룹 키 등)도 알린다 — 조건 값만 알리면 외부 답변 모델에 원값이
+    # 갔다(점검 2026-12-16).
+    llm.protect(_function_pii(vf, rs))
     await emit("stage", {"stage": "answering"})
     with timer.stage("answering"):
         raw = await answerer.answer(llm, question, res.conditions, records.render_for_llm(rs))
@@ -637,10 +669,12 @@ async def _run_documents(
     emit: Emit,
     *,
     grade2_enabled: bool,
+    ontology: OntologyDocument | None = None,
 ) -> PipelineResult:
     """문서 검색 → 답변 → 청크 원문 대조. LLM 오류는 호출부의 ``try`` 가 받는다.
 
-    대화 맥락은 바꾸지 않는다(객체 답이 아니다).
+    대화 맥락은 바꾸지 않는다(객체 답이 아니다). 청크에 그대로 든 PII 제목(사람 이름 등)은 답변
+    호출 전에 알린다 — 조회 답과 같게 외부 공급자에는 토큰으로, 트레이스에는 가려서 남는다.
     """
     res.conditions = templates.DOCUMENT_CONDITIONS
     await emit("stage", {"stage": "querying"})
@@ -652,6 +686,8 @@ async def _run_documents(
     if not hits:
         res.status, res.grade, res.answer = "empty", 1, templates.DOCUMENT_EMPTY
         return res
+    if ontology is not None:
+        llm.protect(await mentioned_pii_titles(db, ontology, [h.text for h in hits]))
     await emit("stage", {"stage": "answering"})
     with timer.stage("answering"):
         raw = await answerer.answer(

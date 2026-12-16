@@ -281,3 +281,41 @@ def test_sms_table_identifiers_are_strict() -> None:
 async def test_unconfigured_channel_refuses_to_send() -> None:
     with pytest.raises(channels.ChannelError, match="설정되지"):
         await channels.send(NotifyConfig(), channels.OutMessage("sms", "010", None, "x"))
+
+
+def test_redact_preview_hides_values_of_hidden_properties() -> None:
+    # 숨긴 속성의 지금 값·바뀔 값은 실행 기록 화면에서도 보이면 안 된다(점검 2026-12-16).
+    preview = {
+        "target": {"type": "Facility", "pk": "F-1", "title": "강남"},
+        "conditions": [
+            {
+                "property": "capacity_kw",
+                "display_name": "용량",
+                "op": "lte",
+                "expected": "100",
+                "actual": "250",
+                "ok": False,
+            },
+            {
+                "property": "risk_grade",
+                "display_name": "위험등급",
+                "op": "lte",
+                "expected": "3",
+                "actual": "2",
+                "ok": True,
+            },
+        ],
+        "changes": [
+            {"property": "capacity_kw", "display_name": "용량", "before": "250", "after": "90"},
+            {"property": "risk_grade", "display_name": "위험등급", "before": "2", "after": "4"},
+        ],
+        "notify": [],
+        "blocked": ["사전 조건: 용량 lte 100 (지금 250)"],
+        "warnings": [],
+    }
+    out = rules.redact_preview(preview, frozenset({"capacity_kw"}))
+    assert [c["actual"] for c in out["conditions"]] == ["—", "2"]
+    assert [(c["before"], c["after"]) for c in out["changes"]] == [("—", "—"), ("2", "4")]
+    assert out["blocked"] == ["사전 조건: 용량 lte 100 (지금 —)"]
+    assert "250" not in json.dumps(out, ensure_ascii=False)
+    assert rules.redact_preview(preview, frozenset()) is preview

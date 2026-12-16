@@ -30,6 +30,19 @@ def normalize(text: str) -> str:
     return _SPACE.sub(" ", s).strip()
 
 
+def echo_pattern(term: str) -> str:
+    """문장에서 조건 값 ``term``(정규화한 것)의 되풀이를 찾는 정규식. 정확 일치이고,
+    숫자로 시작·끝나면 다른 숫자·날짜의 일부는 고르지 않는다 — "12" 안의 "2",
+    "2015-08-02" 안의 "2015" 는 조건 값이 아니다. 인용 대조(``verifier``)와 사실 문장
+    판정(``facts``)이 같은 경계를 쓴다."""
+    pattern = re.escape(term)
+    if term[:1].isdigit():
+        pattern = r"(?<!\d)(?<!\d[.,\-/])" + pattern
+    if term[-1:].isdigit():
+        pattern += r"(?!\d|[.,\-/]\d)"
+    return pattern
+
+
 def contains(sentence: str, value: str) -> bool:
     """정규화한 뒤 **그대로 포함**되는가. 빈 값·대시(값 없음 표기)는 근거가 될 수 없다."""
     v = normalize(value)

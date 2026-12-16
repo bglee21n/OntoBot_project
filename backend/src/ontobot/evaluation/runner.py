@@ -28,6 +28,7 @@ from ontobot.chat import pipeline
 from ontobot.db.models.documents import Document, DocumentChunk
 from ontobot.db.models.evaluation import EvalResult, EvalRun, GoldenItem, GoldenSet
 from ontobot.db.models.jobs import Job
+from ontobot.db.models.security import DataGroup
 from ontobot.db.session import session_scope
 from ontobot.documents.indexing import embed_document
 from ontobot.evaluation import faults, gate, golden, metrics
@@ -116,7 +117,7 @@ def access_for(
     """평가 전용 역할의 속성 숨김·행 정책 — 운영 데이터 그룹과 같은 규칙(``rbac.merge``)으로 만든다.
 
     제한이 없는 역할·기본 문항은 None(타입 단위만). DB 그룹으로 도는 문항은 ``_one`` 이 DB 에서
-    읽는다.
+    읽는다(``group_access``).
     """
     if test_role is None or test_role not in restrictions:
         return None
@@ -128,6 +129,20 @@ def access_for(
             for t in roles.get(test_role, [])
         }
     )
+
+
+async def group_access(
+    db: AsyncSession, test_role: str | None, roles: dict[str, list[str]]
+) -> rbac.Access | None:
+    """평가 전용 역할이 아닌 ``test_role`` — 같은 이름 데이터 그룹의 권한 전부(숨김·행 정책 포함).
+
+    타입 읽기만 보고 돌면 그 그룹의 속성 숨김·행 정책 없이 값이 나왔다(점검 2026-12-16). 그룹이
+    없으면 아무것도 읽지 않는다.
+    """
+    if test_role is None or test_role in roles:
+        return None
+    gid = await db.scalar(select(DataGroup.id).where(DataGroup.name == test_role))
+    return await rbac.access_for_groups(db, [gid] if gid is not None else [])
 
 
 def actions_for(
@@ -248,7 +263,10 @@ async def _one(
                 graph_driver=drv,
                 executor=executor,
                 actions=actions,
-                access=access_for(roles, restrictions, item.test_role),
+                access=(
+                    await group_access(db, item.test_role, roles)
+                    or access_for(roles, restrictions, item.test_role)
+                ),
                 documents=doc_groups,
             )
         await db.rollback()

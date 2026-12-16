@@ -86,7 +86,8 @@ Docker·NVIDIA → 번들·공개키 복사 → `ontobotctl install`(서명 확�
 > **설정은 덮지 않는다.** `config/llm.yaml`·`notify.yaml` 은 운영자 것이라 업그레이드가 바꾸지 않는다. 새 버전에 새 LLM
 > 역할(예: v1 의 `embedder`)이 있으면 사전 점검·업그레이드 로그에 "설정에 없는 역할: …"이 나오고 새 기본값이
 > `config/llm.yaml.new` 로 놓인다 — 그 줄을 `config/llm.yaml` 의 `roles:` 에 옮기고
-> `wsl -d ontobot -u root -- bash -c "cd /opt/ontobot && docker compose up -d"`. "Ollama 에 없는 모델: …"이 나오면 모델을 담은
+> `wsl -d ontobot -u root -- bash -c "cd /opt/ontobot && docker compose restart api worker"`(`config/` 는 바인드 마운트라
+> `up -d` 로는 다시 읽지 않는다). "Ollama 에 없는 모델: …"이 나오면 모델을 담은
 > 번들(`--with-models`)로 올린다. 역할을 더하기 전까지 그 기능(문서 넣기)은 409 로 막힌다.
 4. **현황 → 지금 백업**. 매일 02:30 자동 백업(14개 보관, `C:\OntoBot\backups` 에 복사본).
 

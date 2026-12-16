@@ -276,6 +276,12 @@ def _link_type_row(lt: LinkTypeDef) -> LinkType:
 
 
 async def _draft(db: AsyncSession, version_id: int) -> OntologyVersion:
+    # 버전 행을 잠그고 상태를 본다 — 잠그지 않으면 게시와 겹친 편집이 "draft" 를 읽은 뒤 막 게시된
+    # 버전의 행을 고친다(게시본은 불변, 점검 2026-12-16). 게시도 여기를 지나므로 편집과 줄을 선다.
+    # 게시는 advisory lock → 행 잠금 순서이고 편집은 행 잠금뿐이라 교착이 없다.
+    await db.execute(
+        select(OntologyVersion.id).where(OntologyVersion.id == version_id).with_for_update()
+    )
     version = await get_version(db, version_id)
     if version.status != "draft":
         raise VersionNotEditable(version_id)

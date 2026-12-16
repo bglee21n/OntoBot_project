@@ -470,6 +470,27 @@ async def test_state_changed_after_preview_fails_honestly(tmp_path, make_user, i
     assert await _risk(w) == 5 and await _deliveries(run.id) == []
 
 
+async def test_requester_losing_edit_permission_after_preview_fails(
+    tmp_path, make_user, install
+) -> None:
+    # 미리보기 뒤 요청자가 편집 권한을 잃었으면, 승인해도 그 사람 이름으로 편집을 만들지 않는다.
+    w = await _world(tmp_path, make_user, install)
+    run = await _preview(w)
+    async with session_scope() as db:
+        gid = await db.scalar(select(DataGroup.id).where(DataGroup.name == w.requester_role))
+        await db.execute(
+            update(GroupTypePermission)
+            .where(GroupTypePermission.group_id == gid)
+            .values(can_edit=False)
+        )
+        await db.commit()
+    async with session_scope() as db:
+        done = await runner.approve(db, w.approver, run.id, w.cfg)
+        await db.commit()
+    assert done.status == "failed" and "편집할 권한이 더는 없습니다" in (done.error or "")
+    assert await _risk(w) == 2 and await _deliveries(run.id) == []
+
+
 # ---------------------------------------------------------------- 롤백·발송 실패
 
 

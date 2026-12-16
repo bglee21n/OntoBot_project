@@ -226,6 +226,12 @@ def test_condition_value_removal_respects_number_boundaries() -> None:
     )
 
 
+def test_fact_detection_does_not_erase_numbers_containing_the_condition_value() -> None:
+    # 조건 값 1 을 걷어 낼 때 "11" 을 지우면 인용 없는 숫자 문장이 사실 문장에서 빠져 ① 이 된다.
+    answer = "위험등급 1 시설은 5개입니다. [[q:1#value]] 그 밖의 시설은 11개입니다."
+    assert grade(answer, _count_ctx("5", {"1"})).grade != 1
+
+
 def test_filtered_property_may_restate_its_own_condition_value() -> None:
     # 대상 필터 risk_grade = 2 — 그 속성의 값은 조건과 같을 수밖에 없고, 레코드 값으로 확인된다.
     ctx = _count_ctx("18", {"2"}, {"risk_grade": {"2"}})

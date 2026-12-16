@@ -12,11 +12,11 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from ontobot.db.models.chat import Conversation, Feedback, Message
+from ontobot.db.models.chat import Conversation, Feedback, Message, Trace
 from ontobot.db.models.evaluation import GoldenItem
-from ontobot.db.models.security import AuditLog
+from ontobot.db.models.security import AuditLog, GroupMember
 from ontobot.db.session import session_scope
-from tests.integration.conftest import MakeUser, login
+from tests.integration.conftest import MakeUser, add_group, login
 
 pytestmark = pytest.mark.integration
 
@@ -38,9 +38,25 @@ async def _exchange(user_id: int, question: str) -> int:
         )
         db.add(answer)
         await db.flush()
+        # 답이 읽은 타입은 트레이스의 계획으로 안다 — 피드백 목록이 보는 사람 권한으로 거른다.
+        trace = Trace(
+            user_id=user_id,
+            message_id=answer.id,
+            plan={"plan": {"target": "Facility"}, "attempts": 1},
+        )
+        db.add(trace)
+        await db.flush()
+        answer.trace_id = trace.id
         answer_id = answer.id
         await db.commit()
     return answer_id
+
+
+async def _grant(user_id: int, *types: str) -> None:
+    async with session_scope() as db:
+        gid = await add_group(db, f"fb_{uuid.uuid4().hex[:8]}", types, edit=False)
+        db.add(GroupMember(group_id=gid, user_id=user_id))
+        await db.commit()
 
 
 async def test_feedback_to_golden_candidate(client: httpx.AsyncClient, make_user: MakeUser) -> None:
@@ -72,7 +88,15 @@ async def test_feedback_to_golden_candidate(client: httpx.AsyncClient, make_user
     assert [m["feedback"] for m in msgs] == [None, "down"]
     assert (await client.get("/api/v1/feedback")).status_code == 403
 
+    # 답이 읽은 타입을 읽을 수 없는 빌더에게는 보이지 않는다(질문·답에 조회 값이 있다).
+    username, password, blind = await make_user("bot_builder")
+    await _grant(blind, "Region")
+    assert (await login(client, username, password)).status_code == 200
+    listed = (await client.get("/api/v1/feedback")).json()
+    assert all(f["message_id"] != answer_id for f in listed)
+
     username, password, builder = await make_user("bot_builder")
+    await _grant(builder, "Facility")
     assert (await login(client, username, password)).status_code == 200
     listed = (await client.get("/api/v1/feedback")).json()
     mine = next(f for f in listed if f["message_id"] == answer_id)
@@ -120,7 +144,16 @@ async def test_dismissed_feedback_leaves_no_item(
     assert (await login(client, username, password)).status_code == 200
     await client.put(f"/api/v1/messages/{answer_id}/feedback", json={"rating": "down"})
 
-    username, password, _ = await make_user("modeler")
+    username, password, blind = await make_user("modeler")
+    assert (await login(client, username, password)).status_code == 200
+    async with session_scope() as db:
+        fid = await db.scalar(select(Feedback.id).where(Feedback.message_id == answer_id))
+    # 볼 수 없는 피드백은 없는 것과 같다.
+    r = await client.post(f"/api/v1/feedback/{fid}/dismiss")
+    assert r.status_code == 404 or "Facility" in await _readable(blind)
+
+    username, password, modeler = await make_user("modeler")
+    await _grant(modeler, "Facility")
     assert (await login(client, username, password)).status_code == 200
     listed = (await client.get("/api/v1/feedback")).json()
     fid = next(f["id"] for f in listed if f["message_id"] == answer_id)
@@ -128,3 +161,11 @@ async def test_dismissed_feedback_leaves_no_item(
     listed = (await client.get("/api/v1/feedback", params={"status": "dismissed"})).json()
     assert any(f["id"] == fid and f["golden_item_id"] is None for f in listed)
     assert (await client.post("/api/v1/feedback/999999999/dismiss")).status_code == 404
+
+
+async def _readable(user_id: int) -> frozenset[str]:
+    from ontobot.security import rbac
+
+    async with session_scope() as db:
+        return await rbac.readable_types(db, user_id)
+    raise AssertionError("unreachable")

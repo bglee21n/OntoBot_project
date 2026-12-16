@@ -64,17 +64,13 @@ def allowed(run: RunEvidence | None) -> dict[Decision, str | None]:
 
 
 async def last_real_run(db: AsyncSession) -> RunEvidence | None:
-    """끝난 실제 모델 평가 실행 중 마지막 것(replay 제외). "마지막"은 ``targets._measured`` 와 같이
-    id 순서다 — 판단 패널과 성공 지표 목표가 서로 다른 실행을 보면 안 된다."""
+    """끝난 실제 모델 평가 실행 중 마지막 것 — ``targets.real_runs`` 하나의 정의를 쓴다(판단 패널과
+    성공 지표 목표가 서로 다른 실행을 보면 안 된다)."""
     row = (
         await db.execute(
-            select(EvalRun, GoldenSet.name)
+            targets.real_runs()
+            .add_columns(GoldenSet.name)
             .join(GoldenSet, GoldenSet.id == EvalRun.golden_set_id)
-            .where(
-                EvalRun.status == "succeeded",
-                EvalRun.llm_config["mode"].astext.is_distinct_from("replay"),
-            )
-            .order_by(EvalRun.id.desc())
             .limit(1)
         )
     ).first()

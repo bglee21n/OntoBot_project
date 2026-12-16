@@ -1091,7 +1091,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Feedback List */
+        /**
+         * Feedback List
+         * @description 보는 사람의 데이터 권한으로 거른다 — 피드백에는 질문한 사람이 읽은 값이 있다.
+         */
         get: operations["feedback_list_api_v1_feedback_get"];
         put?: never;
         post?: never;
@@ -1394,6 +1397,9 @@ export interface paths {
         /**
          * Clear Edit
          * @description 편집을 해제한다 — 보이는 값이 원천 값으로 돌아간다(PRD 5.3).
+         *
+         *     쓰기다 — 그 타입을 **편집**할 수 있고 쓰기 행 정책 안이어야 한다(읽기만으로 남의 승인된 편집을
+         *     되돌리던 구멍, 점검 2026-12-16). 읽을 수도 없으면 404, 읽기만 되면 403.
          */
         delete: operations["clear_edit_api_v1_object_edits__edit_id__delete"];
         options?: never;
@@ -2012,7 +2018,8 @@ export interface paths {
         };
         /**
          * List Conflicts
-         * @description 편집 충돌. 상태를 주지 않으면 살아 있는 것(open·acknowledged).
+         * @description 편집 충돌. 상태를 주지 않으면 살아 있는 것(open·acknowledged). 질의와 같은 권한 —
+         *     읽기 행 정책 밖 객체와 숨긴 속성의 충돌은 보이지 않는다.
          */
         get: operations["list_conflicts_api_v1_sync_conflicts_get"];
         put?: never;
@@ -2035,6 +2042,9 @@ export interface paths {
         /**
          * Acknowledge Conflict
          * @description 충돌을 확인했다고 표시한다. 편집 값은 그대로 이긴다 — 낡았으면 편집을 해제한다.
+         *
+         *     볼 수 없는 충돌은 상태와 무관하게 없는 것과 같다(404) — 상태를 먼저 보면 409·404 가 갈려
+         *     권한 밖 충돌의 존재가 드러났다.
          */
         post: operations["acknowledge_conflict_api_v1_sync_conflicts__conflict_id__acknowledge_post"];
         delete?: never;

@@ -19,7 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ontobot.chat import feedback as chat_feedback
 from ontobot.db.models.evaluation import EvalResult, EvalRun, GoldenItem, GoldenSet
-from ontobot.security import audit
+from ontobot.ontology import registry
+from ontobot.security import audit, rbac
 
 Status = Literal["ok", "empty", "failed", "not_query", "action_preview"]
 
@@ -199,6 +200,48 @@ class NameTaken(Exception):
     pass
 
 
+class OutOfReach(Exception):
+    """골든셋 역할·문항이 만드는 사람이 읽을 수 없는 타입을 읽게 한다."""
+
+    def __init__(self, types: set[str] | frozenset[str]) -> None:
+        super().__init__(", ".join(sorted(types)))
+        self.types = sorted(types)
+
+
+# 평가 결과(``eval_result``)에는 답·인용이 남고 빌더가 본다 — **제한된 권한을 시험하는**
+# 역할·문항이 만드는 사람이 읽을 수 없는 타입을 읽게 하면 안 된다(점검 2026-12-16). 역할 없는
+# 기본 문항(정답률)은 게시된 모든 타입을 읽는 것이 정의라 여기서 막지 않는다 — 빌더 데이터
+# 그룹이 모든 타입을 읽지 않으면 정답률 문항을 만들 수 없게 된다. 팩 시드(CLI)는 거치지 않는다.
+
+
+async def _reach(db: AsyncSession, roles: dict[str, list[str]], test_role: str | None) -> set[str]:
+    """역할을 정한 문항이 평가 때 읽는 타입 — ``runner.readable_for`` 와 같은 규칙(게시 버전 안)."""
+    schema = registry.current()
+    published = {t.api_name for t in schema.document.object_types} if schema is not None else set()
+    if test_role is None:
+        return set()
+    if test_role in roles:
+        return set(roles[test_role]) & published
+    return set(await rbac.readable_types_for_group(db, test_role)) & published
+
+
+async def check_roles(db: AsyncSession, roles: dict[str, list[str]], *, actor_id: int) -> None:
+    wanted = {t for types in roles.values() for t in types}
+    beyond = wanted - await rbac.readable_types(db, actor_id)
+    if beyond:
+        raise OutOfReach(beyond)
+
+
+async def check_item(
+    db: AsyncSession, gs: GoldenSet, test_role: str | None, *, actor_id: int
+) -> None:
+    beyond = await _reach(db, dict(gs.roles or {}), test_role) - await rbac.readable_types(
+        db, actor_id
+    )
+    if beyond:
+        raise OutOfReach(beyond)
+
+
 ITEM_FIELDS = (
     "question",
     "expected_status",
@@ -229,6 +272,7 @@ async def create_set(
 ) -> GoldenSet:
     if await db.scalar(select(exists().where(GoldenSet.name == name))):
         raise NameTaken(name)
+    await check_roles(db, roles, actor_id=actor_id)
     gs = GoldenSet(name=name, roles=roles)
     db.add(gs)
     await db.flush()
@@ -314,7 +358,8 @@ async def promote_feedback(
     key: str | None = None,
 ) -> GoldenItem:
     """피드백 → 골든 문항(``source=feedback``). 질문·기대값은 사람이 적은 ``fields`` 그대로."""
-    fb = await chat_feedback.get_open(db, feedback_id)
+    fb = await chat_feedback.get_open(db, feedback_id, actor_id)
+    await check_item(db, gs, fields.get("test_role"), actor_id=actor_id)
     item = await save_item(db, gs, fields, actor_id=actor_id, key=key, source="feedback")
     chat_feedback.mark(db, fb, "promoted", actor_id=actor_id, golden_item_id=item.id)
     await db.flush()

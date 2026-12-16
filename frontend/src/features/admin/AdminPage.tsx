@@ -19,6 +19,7 @@ import type {
 } from "../../api/types";
 import { useMe } from "../../app/auth";
 import { ErrorBox } from "../../components/ErrorBox";
+import { confirmDialog } from "../../components/feedback";
 import { ko } from "../../i18n/ko";
 import { TraceDetail } from "../traces/TracesPage";
 import { ApiKeysPanel } from "./ApiKeysPanel";
@@ -354,6 +355,9 @@ function UsersPanel() {
   );
 }
 
+/** 역할 이름 — 시드 역할은 화면 이름, 만든 역할은 이름 그대로. */
+const roleName = (r: string) => (ko.roles as Record<string, string>)[r] ?? r;
+
 function UserRow({ u, allRoles, self }: { u: UserOut; allRoles: RoleOut[]; self: boolean }) {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<string[]>(u.roles);
@@ -379,7 +383,7 @@ function UserRow({ u, allRoles, self }: { u: UserOut; allRoles: RoleOut[]; self:
           {allRoles.map((r) => (
             <label key={r.id} className="check">
               <input type="checkbox" checked={picked.includes(r.name)} onChange={() => toggle(r.name)} />
-              {r.name}
+              {roleName(r.name)}
             </label>
           ))}
           {changed && (
@@ -399,7 +403,17 @@ function UserRow({ u, allRoles, self }: { u: UserOut; allRoles: RoleOut[]; self:
           <button
             type="button"
             className="link"
-            onClick={() => patch.mutate({ status: u.status === "active" ? "disabled" : "active" })}
+            onClick={async () => {
+              if (u.status === "active") {
+                // 정지하면 그 계정의 세션이 모두 끊긴다 — 한 번 누름으로 하지 않는다.
+                const ok = await confirmDialog(t.disableConfirm(u.display_name), {
+                  confirmLabel: t.disable,
+                  danger: true,
+                });
+                if (!ok) return;
+              }
+              patch.mutate({ status: u.status === "active" ? "disabled" : "active" });
+            }}
           >
             {u.status === "active" ? t.disable : t.enable}
           </button>
@@ -515,7 +529,7 @@ function UserForm({ allRoles, onDone }: { allRoles: RoleOut[]; onDone: () => voi
                 })
               }
             />
-            {r.name}
+            {roleName(r.name)}
           </label>
         ))}
       </div>

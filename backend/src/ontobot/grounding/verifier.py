@@ -24,7 +24,7 @@ from typing import Literal
 
 from ontobot.grounding.citations import ANY_BRACKET, CITATION, Citation, find
 from ontobot.grounding.document import supports
-from ontobot.grounding.normalize import contains, normalize
+from ontobot.grounding.normalize import contains, echo_pattern, normalize
 from ontobot.grounding.types import GroundingContext
 
 RemovalReason = Literal[
@@ -68,12 +68,7 @@ def _without_condition_echo(sentence: str, terms: Set[str]) -> str:
     지우지 않는다 — "12" 안의 "2", "2015-08-02" 안의 "2015" 는 조건 값이 아니다."""
     text = normalize(sentence)
     for term in sorted({normalize(t) for t in terms} - {""}, key=len, reverse=True):
-        pattern = re.escape(term)
-        if term[0].isdigit():
-            pattern = r"(?<!\d)(?<!\d[.,\-/])" + pattern
-        if term[-1].isdigit():
-            pattern += r"(?!\d|[.,\-/]\d)"
-        text = re.sub(pattern, " ", text, count=1)
+        text = re.sub(echo_pattern(term), " ", text, count=1)
     return text
 
 

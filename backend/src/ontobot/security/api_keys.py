@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ontobot.db.models.security import ApiKey, AppUser
@@ -89,7 +89,16 @@ async def resolve(db: AsyncSession, presented: str) -> Caller | None:
     if key.expires_at is not None and key.expires_at <= now:
         return None
     if key.last_used_at is None or now - key.last_used_at > TOUCH_EVERY:
-        key.last_used_at = now
+        # 잠긴 행은 건너뛴다 — 행 잠금은 요청 트랜잭션 끝(공개 질의면 LLM 답 끝)까지 남으므로,
+        # 기다리면 같은 키의 동시 요청이 줄줄이 직렬화되고 연결 풀을 쥔다(점검 2026-12-16).
+        # 마지막 사용 시각은 대략값이면 된다.
+        await db.execute(
+            text(
+                "UPDATE api_key SET last_used_at = :now WHERE id = ("
+                "SELECT id FROM api_key WHERE id = :id FOR UPDATE SKIP LOCKED)"
+            ),
+            {"now": now, "id": key.id},
+        )
     return Caller(user, key.id, key.prefix, frozenset(key.scopes))
 
 

@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 게시된 온톨로지(객체 타입·속성·링크 타입) 위에서 자연어 질문을 **검증된 조회 계획**으로 바꿔 실행하고,
 답변 문장마다 조회 결과와 **정확 일치로 대조한 인용**을 붙여 등급(①②③)을 매기는 서비스다.
 
-정본 문서: [TRD](docs/trd/OntoBot_project-trd.md)(현재 v1.4) · [PRD](docs/prd/OntoBot_project-prd.md) ·
+정본 문서: [TRD](docs/trd/OntoBot_project-trd.md)(현재 v1.4.1) · [PRD](docs/prd/OntoBot_project-prd.md) ·
 [구현 계획·진행 기록](docs/plan/OntoBot_project-implementation-plan.md)(MVP, Phase 0~8) ·
 [v1 구현 계획](docs/plan/OntoBot_project-v1-implementation-plan.md)(Phase 9~) · [도입 지원 계획](docs/plan/OntoBot_project-adoption-implementation-plan.md)(Phase 20~) · [ADR](docs/adr/).
 구현 결정이 TRD 와 달라지면 TRD 를 고치고 개정 이력(22절)에 남긴다. 현재 진행: MVP(Phase 0~8) 완료(실제 폐쇄망 장비
@@ -81,7 +81,7 @@ cd backend && uv run pytest tests/integration/test_sync_graph.py -q -m integrati
 
 - 통합 테스트는 세션 시작 때 `test_db_name`(이름에 `test` 필수) 의 public 스키마를 지우고 마이그레이션을 다시 건다.
   `audit_log` 가 추가 전용(트리거)이라 테스트 사이에 데이터를 지우지 않는다 — 각 테스트가 uuid 로 고유 데이터를 만든다.
-- 테스트 Neo4j(`Start-Service neo4j-ontobot-test`)가 없으면 그래프 테스트만 건너뛴다.
+- 테스트 Neo4j(compose.test 의 `neo4j` 컨테이너, 57687)가 없으면 그래프 테스트만 건너뛴다.
 - `alembic.ini` 는 **ASCII 만**(configparser 가 cp949 로 읽는다). 새 마이그레이션은 `alembic revision --autogenerate`
   후 검토, `test_schema.py::test_migration_matches_models` 가 모델과 어긋남을 잡는다.
 - 한국어 Windows 콘솔(cp949) 때문에 스크립트 출력이 깨지면 `PYTHONUTF8=1`.
@@ -90,6 +90,8 @@ cd backend && uv run pytest tests/integration/test_sync_graph.py -q -m integrati
 
 ```
 backend/src/ontobot/
+  main.py·config.py·health.py(/healthz·/readyz)·features.py(기능 켜짐)·logs.py(로그 꾸미기의 유일한 자리)
+  db/         session.py(session_scope)·models/(ORM — 마이그레이션은 backend/alembic)
   api/        라우터 — 검증과 위임만(업무 규칙 금지). deps.py(세션·현재 사용자·require_role), errors.py(RFC 7807)
   ontology/   정의 문서 모델·임포트/익스포트·버전 비교·draft→게시(versioning)·게시 버전 캐시(registry)·플래너 요약
   objects/    reader.py = object 표의 유일한 읽기 경로 / store.py = 쓰기·스테이징 병합 / indexes.py = 속성 인덱스 DDL
@@ -97,11 +99,15 @@ backend/src/ontobot/
   sync/       커넥터(MVP 는 postgres) · mapping(검증·행 변환) · runner(스테이징 → 한 트랜잭션 병합 → 아웃박스)
   graph/      client.py(neo4j import 는 여기만) · outbox(쓰기) · projector(아웃박스 → Neo4j) · reconcile(대사·재구축)
   query/      plan(QueryPlan) → planner(LLM) → validator → references(FK 값 실재) → compiler → executor, conditions·records
-              retrievers/vector(문서 청크 벡터 검색 — 보는 사람의 그룹 안)
+              retrievers/vector(문서 청크 벡터 검색 — 보는 사람의 그룹 안)·coverage(질문 숫자 누락)
+              visibility(개별 객체 단위 권한 — 충돌·편집 해제·Action 실행 기록이 질의와 같은 권한을 쓴다)
   grounding/  인용 파싱·정규화·사실 문장 판정·등급·document(문서 인용 대조) — 순수 함수(LLM·DB 를 모른다)
-  chat/       pipeline(7.1 단계 오케스트레이션)·answerer·templates(사용자 문구의 정본)
+  chat/       pipeline(7.1 단계 오케스트레이션)·answerer·templates(사용자 문구의 정본)·stream(SSE 이벤트 정본)
+              context(맥락 객체)·history(대화 기록)·feedback(답 피드백 → 골든 후보, 보는 사람 권한으로 거름)
   llm/        gateway(역할 → 공급자·모델) · structured(스키마 검증·1회 재시도) · adapters/(SDK·HTTP 는 여기만)
   security/   auth(로컬 계정 argon2 + 서버 세션)·oidc(Code + PKCE)·rbac(권한 판정의 유일한 자리)·audit·pii·secrets
+              admin(관리 규칙)·api_keys(공개 API 키)·audit_chain(해시 체인 검증)·cli(계정·그룹 명령)
+  tracing/    recorder(트레이스 저장 — PII 마스킹)·retention(보존 기간)·views
   jobs/       queue(job 표 + SKIP LOCKED)·handlers·schedules·worker
   evaluation/ golden(팩 ↔ DB)·runner(파이프라인 인프로세스)·faults(실행기 주입)·metrics·gate(+gate.yaml)·replay(카세트)
   workshop/   topics(주제 상태기계, 순수)·interviewer·extractor·evidence(순수)·elements(payload 검증)·sessions(턴)·review·publish
@@ -160,7 +166,7 @@ TRD 16.3 의존 규칙은 import-linter(`backend/pyproject.toml`)와 `tests/unit
 - **플래너 프롬프트 예시의 키 순서는 `QueryPlan` 필드 순서와 같아야 한다.** 구조화 출력은 스키마 순서대로 생성돼,
   예시가 순서를 어기면 모델이 앞 필드(`filters`)를 비운 채 지나간다(측정 0/6 → 6/6, 단위 테스트가 고정).
 - 답변 모델은 레코드를 스스로 다시 거르지 않는다(프롬프트 규칙). 걸러 버리면 조건 누락이 감춰진다.
-- 프롬프트·스키마 요약을 바꾸면 `scripts/spike_plan.py --models gemma4:e4b` 로 다시 잰다(골든 16문항, 근거는
+- 프롬프트·스키마 요약을 바꾸면 `scripts/spike_plan.py --models gemma4:e4b` 로 다시 잰다(골든 50문항 중 `test_role`·`fault` 없는 38문항, 근거는
   `docs/adr/data/`). 측정 결과를 ADR-0004 에 남긴다.
 - 동기화에서 행 하나라도 변환 실패면 **실행 전체 실패**(건너뛰지 않는다). Neo4j 노드에는 `pk`·`title`·`stub` 만
   (속성 값·PII 금지, PII 제목은 null). 링크 끝점이 없으면 `stub` 노드, 대사가 수를 보고한다.

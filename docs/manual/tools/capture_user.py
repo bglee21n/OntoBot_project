@@ -1102,16 +1102,15 @@ def ch_admin(s: Shooter) -> None:
         f.locator("label", has_text="아이디").locator("input").fill("han.new")
         f.locator("label", has_text="표시 이름").locator("input").fill("한신입")
         f.locator("label", has_text="초기 비밀번호").locator("input").fill(s_password())
-        # 역할 user 와 같은 이름의 데이터 그룹 user(Phase 14) — 앞이 역할, 뒤가 그룹이다.
-        user_checks = f.locator("label.check", has_text="user").locator("input")
-        user_checks.first.check()
-        user_checks.last.check()
+        # 역할은 화면 이름(사용자), 데이터 그룹은 이름 그대로(user, Phase 14).
+        f.locator("label.check", has_text="사용자").first.locator("input").check()
+        f.locator("label.check").filter(has_text=re.compile(r"^\s*user\s*$")).first.locator("input").check()
         s.shot(pg, "add-user", clip=add)
         f.get_by_role("button", name="추가").click()
         pg.wait_for_timeout(2000)
         admin(pg, "users")
         row = pg.locator("tbody tr", has_text="han.new").first
-        row.locator("label.check", has_text="bot_builder").locator("input").check()
+        row.locator("label.check", has_text="챗봇 빌더").locator("input").check()
         s.shot(pg, "role-change", clip=row, marks=[(row.get_by_role("button", name="역할 저장"), 1, "right")])
         row.get_by_role("button", name="역할 저장").click()
         pg.wait_for_timeout(1500)
@@ -1122,8 +1121,8 @@ def ch_admin(s: Shooter) -> None:
         row = pg.locator("tbody tr", has_text="kim.user").first
         row.get_by_role("button", name="고치기").click()
         pg.wait_for_timeout(500)
-        row.locator("input[placeholder='메일 주소']").fill("kim.user@example.local")
-        row.locator("input[placeholder^='휴대전화']").fill("010-0000-1234")
+        row.locator("label", has_text="메일 주소").locator("input").fill("kim.user@example.local")
+        row.locator("label", has_text="휴대전화").locator("input").fill("010-0000-1234")
         s.shot(pg, "contacts-edit", clip=row)
         row.get_by_role("button", name="저장").click()
         pg.wait_for_timeout(1500)
@@ -1745,8 +1744,8 @@ def ch_notify_setup(s: Shooter) -> None:
         row = pg.locator("tbody tr", has_text="park.admin").first
         row.get_by_role("button", name="고치기").click()
         pg.wait_for_timeout(500)
-        row.locator("input[placeholder='메일 주소']").fill("park.admin@example.local")
-        row.locator("input[placeholder^='휴대전화']").fill("010-0000-9999")
+        row.locator("label", has_text="메일 주소").locator("input").fill("park.admin@example.local")
+        row.locator("label", has_text="휴대전화").locator("input").fill("010-0000-9999")
         row.get_by_role("button", name="저장").click()
         pg.wait_for_timeout(1500)
         s.shot(pg, "admin-contacts", clip=pg.locator("tbody tr", has_text="park.admin").first)
