@@ -49,10 +49,8 @@ def graph_driver() -> graph.AsyncDriver | None:
 
 
 async def _schema() -> Any:
-    schema = registry.current()
-    if schema is None:
-        async with session_scope() as db:
-            schema = await registry.reload(db)
+    async with session_scope() as db:
+        schema = await registry.fresh(db)  # 워커 — API 가 게시한 새 버전을 본다
     if schema is None:
         raise JobFailed("게시된 온톨로지가 없습니다")
     return schema

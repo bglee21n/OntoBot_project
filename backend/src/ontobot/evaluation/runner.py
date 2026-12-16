@@ -163,7 +163,7 @@ async def create_run(db: AsyncSession, golden_set_id: int, cfg: RunConfig) -> Ev
     gs = await db.get(GoldenSet, golden_set_id)
     if gs is None:
         raise RunNotFound(golden_set_id)
-    schema = registry.current() or await registry.reload(db)
+    schema = await registry.fresh(db)
     run = EvalRun(
         golden_set_id=golden_set_id,
         ontology_version_id=schema.version_id if schema else None,
@@ -238,7 +238,7 @@ async def _one(
     driver: graph.AsyncDriver | None,
 ) -> tuple[metrics.Outcome, frozenset[str], dict[str, Any]]:
     async with session_scope() as db:
-        schema = registry.current() or await registry.reload(db)
+        schema = await registry.fresh(db)
         if schema is None:
             res = await pipeline.run(db, LLMGateway(cfg.llm), None, frozenset(), item.question)
             return outcome_of(res), frozenset(), {}

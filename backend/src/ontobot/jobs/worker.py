@@ -47,7 +47,7 @@ class Worker:
             return 0
         try:
             async with session_scope() as db:
-                schema = registry.current() or await registry.reload(db)
+                schema = await registry.fresh(db)  # 새 게시본이면 제약도 다시 건다
                 if schema is not None and self.constraints_for != schema.content_hash:
                     await ensure_constraints(self.driver, schema.document)
                     self.constraints_for = schema.content_hash
