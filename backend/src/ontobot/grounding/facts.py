@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 
 from ontobot.grounding.citations import strip
-from ontobot.grounding.normalize import normalize
+from ontobot.grounding.normalize import echo_pattern, normalize
 from ontobot.grounding.types import GroundingContext
 
 _BOUNDARY = re.compile(r"(?<=[.!?。])\s+")
@@ -61,9 +61,12 @@ def split(text: str) -> list[Sentence]:
 
 def is_fact(sentence: Sentence, ctx: GroundingContext) -> bool:
     text = normalize(sentence.plain)
-    # 조건 값은 긴 것부터 걷어 낸다("2015-01-01" 을 "2015" 보다 먼저). 정확 일치만 지운다.
-    for term in sorted((normalize(t) for t in ctx.condition_terms if t), key=len, reverse=True):
-        text = text.replace(term, " ")
+    # 조건 값은 긴 것부터 걷어 낸다("2015-01-01" 을 "2015" 보다 먼저). 정확 일치만, 그리고
+    # 다른 숫자의 일부는 지우지 않는다 — 조건 값 1 이 "11개" 를 통째로 지워 인용 없는 숫자
+    # 문장이 사실 문장에서 빠지던 구멍(점검 2026-12-16). 경계는 인용 대조와 같다.
+    for term in sorted({normalize(t) for t in ctx.condition_terms if t}, key=len, reverse=True):
+        if term:
+            text = re.sub(echo_pattern(term), " ", text)
     if _DIGIT.search(text):
         return True
     words = [w for w in (*ctx.titles, *ctx.enum_values) if w]

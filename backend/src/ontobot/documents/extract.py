@@ -14,6 +14,8 @@ from pathlib import PurePath
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_CHARS = 2_000_000
+# 쪽 수 상한 — 작은 파일도 쪽이 수만 개면 파싱이 오래 걸린다(앱은 워커 하나).
+MAX_PAGES = 2_000
 TEXT_TYPES = {".txt": "text/plain", ".md": "text/markdown"}
 PDF = "application/pdf"
 
@@ -55,10 +57,22 @@ def _pdf(data: bytes) -> str:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             raise ExtractError("암호가 걸린 PDF 는 받을 수 없습니다")
-        pages = [p.extract_text() or "" for p in reader.pages]
-    except PdfReadError as e:
+        if len(reader.pages) > MAX_PAGES:
+            raise ExtractError(f"쪽이 너무 많습니다(최대 {MAX_PAGES:,}쪽)")
+        pages: list[str] = []
+        total = 0
+        for page in reader.pages:
+            got = (page.extract_text() or "").strip()
+            pages.append(got)
+            total += len(got)
+            if total > MAX_CHARS:  # 끝까지 뽑지 않는다 — 어차피 받지 않는다
+                raise ExtractError(f"글이 너무 깁니다(최대 {MAX_CHARS:,}자)")
+    except ExtractError:
+        raise
+    except (PdfReadError, ValueError, KeyError, TypeError, IndexError, RecursionError) as e:
+        # 깨진·이상한 PDF 는 pypdf 가 PdfReadError 말고도 여러 예외를 낸다 — 500 이 아니라 거절.
         raise ExtractError("PDF 를 읽을 수 없습니다") from e
-    return "\n\n".join(p.strip() for p in pages if p.strip())
+    return "\n\n".join(p for p in pages if p)
 
 
 def extract(filename: str, data: bytes) -> tuple[str, str]:

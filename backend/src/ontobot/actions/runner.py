@@ -364,9 +364,17 @@ async def approve(db: AsyncSession, actor: Actor, run_id: int, cfg: NotifyConfig
         is_requester=actor.id == run.requested_by,
     ):
         raise Forbidden("이 Action 을 승인할 권한이 없습니다")
+    # 재검증: 요청자의 권한은 미리보기 때가 아니라 **지금** 것이다 — 그 사이 데이터
+    # 그룹·역할에서 빠졌으면 그 사람 이름(edited_by)으로 편집을 만들면 안 된다(점검
+    # 2026-12-16). 요청 역할·타입 편집 권한·쓰기 행 정책(대상 값이 바뀌어 정책 밖이 됐을
+    # 수 있다)을 함께 본다.
+    requester = await rbac.access(db, run.requested_by)
+    if not rbac.can_request_action(await rbac.role_names(db, run.requested_by), a.requester_roles):
+        return _fail(db, run, actor, "요청자에게 이 Action 을 요청할 역할이 더는 없습니다")
+    if t.api_name not in requester.editable:
+        return _fail(db, run, actor, "요청자에게 이 타입을 편집할 권한이 더는 없습니다")
     try:
-        # 재검증: 요청자의 쓰기 행 정책(미리보기 뒤 대상 값이 바뀌어 정책 밖이 됐을 수 있다).
-        await _check_rows(db, await rbac.access(db, run.requested_by), t.api_name, run.target_pk)
+        await _check_rows(db, requester, t.api_name, run.target_pk)
     except (NotFound, Forbidden) as e:
         return _fail(db, run, actor, f"요청자의 편집 범위 밖입니다: {e}")
     try:

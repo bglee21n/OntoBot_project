@@ -165,7 +165,9 @@ try {
     Remove-Item Env:ONTOBOT_NEW_PASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:WSLENV -ErrorAction SilentlyContinue
 }
-if ($code -eq 1) { throw "ontobotctl install 실패 — 위 출력을 보세요" }
+# 종료 코드: 0 성공, 2 준비 확인 실패(설치는 됐다 — 아래 단계를 마저 하고 상태를 본다), 그 밖은 실패.
+if ($code -ne 0 -and $code -ne 2) { throw "ontobotctl install 실패(종료 코드 ${code}) — 위 출력을 보세요" }
+if ($code -eq 2) { Write-Warning "설치는 끝났지만 준비 확인이 실패했습니다 — 끝난 뒤 ontobotctl status 로 확인하세요" }
 
 # ---------------------------------------------------------------- 5. 부팅 자동 기동·포트·방화벽
 Step "부팅 시 자동 기동(예약 작업 OntoBot-Host)"

@@ -184,3 +184,12 @@ async def test_read_endpoints(client: httpx.AsyncClient) -> None:
         log = (await c.get("/api/git/log?limit=3")).json()
         assert len(log) == 3 and log[0]["hash"]
         assert (await c.get("/api/git/diff", params={"path": "no/such/file"})).status_code == 404
+
+
+def test_missing_models_treats_untagged_names_as_latest(monkeypatch, tmp_path) -> None:
+    # Ollama 는 태그 없는 모델을 ``이름:latest`` 로 적는다 — 그 차이로 평가를 막으면 안 된다.
+    from ontobot_devconsole import envinfo
+
+    monkeypatch.setattr(envinfo, "ollama_models", lambda: ["bge-m3:latest", "gemma4:e4b"])
+    monkeypatch.setattr(envinfo, "required_models", lambda _root: ["bge-m3", "gemma4:e4b", "x:1"])
+    assert envinfo.missing_models(tmp_path) == ["x:1"]

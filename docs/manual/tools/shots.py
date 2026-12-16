@@ -79,8 +79,15 @@ new MutationObserver(() => {
 
 
 def row_action(row: Any, label: str) -> None:
-    """표 행의 ⋯ 메뉴를 열고 동작을 고른다(components/page RowMenu)."""
-    row.locator(".row-menu-button").click()
+    """표 행의 ⋯ 메뉴를 열고 동작을 고른다(components/page RowMenu).
+
+    메뉴는 스크롤하면 닫힌다 — 클릭이 단추를 화면 안으로 스크롤하면 늦게 온 scroll 이벤트가 방금 연 메뉴를 닫으므로
+    먼저 단추를 화면에 들여 놓고 기다린 뒤 누른다.
+    """
+    button = row.locator(".row-menu-button")
+    button.scroll_into_view_if_needed()
+    row.page.wait_for_timeout(300)
+    button.click()
     row.page.get_by_role("menuitem", name=label, exact=True).click()
 
 

@@ -23,7 +23,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import Numeric, delete, func, literal_column, select
+from sqlalchemy import Numeric, Select, delete, func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -129,14 +129,23 @@ async def _traces(db: AsyncSession) -> dict[str, float | None]:
     }
 
 
-async def _measured(db: AsyncSession) -> dict[str, float | None]:
-    runs = await db.scalars(
+def real_runs() -> Select[EvalRun]:
+    """끝난 실제 모델 평가 실행, 최근 것부터(id 순서). "마지막 실제 실행"의 **유일한** 정의 —
+    성공 지표 목표와 파일럿 판단(``adoption.pilot``)이 같은 실행을 봐야 한다. 재생(replay)은
+    빼고 SQL 에서 거른다(최근 몇 건만 읽고 파이썬에서 거르면 재생이 이어질 때 놓친다)."""
+    return (
         select(EvalRun)
-        .where(EvalRun.status == "succeeded", EvalRun.metrics.is_not(None))
+        .where(
+            EvalRun.status == "succeeded",
+            EvalRun.metrics.is_not(None),
+            EvalRun.llm_config["mode"].astext.is_distinct_from("replay"),
+        )
         .order_by(EvalRun.id.desc())
-        .limit(20)
     )
-    run = next((r for r in runs if (r.llm_config or {}).get("mode") != "replay"), None)
+
+
+async def _measured(db: AsyncSession) -> dict[str, float | None]:
+    run = await db.scalar(real_runs().limit(1))
     m: dict[str, Any] = (run.metrics or {}) if run is not None else {}
     v1 = await v1_metrics(db, 30)
     return {

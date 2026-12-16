@@ -194,12 +194,18 @@ export function RunCard({ run, open = false }: { run: ActionRunOut; open?: boole
     await qc.invalidateQueries({ queryKey: ["notifications"] });
     await qc.invalidateQueries({ queryKey: ["object"] });
   };
+  // 결정 응답은 그 결정을 내린 때의 기록(run)에만 덧씌운다 — 목록이 새로 받아 온 기록(남이 롤백한 것 등)을
+  // 영영 가리면 안 된다. 목록이 다시 그려지면 run 이 새 객체라 새 기록을 그린다.
+  const [decided, setDecided] = useState<{ base: ActionRunOut; out: ActionRunOut } | null>(null);
   const decide = useMutation({
     mutationFn: (op: "approve" | "reject" | "rollback") =>
       api.post<ActionRunOut>(`/action-runs/${run.id}/${op}`, op === "reject" ? { reason: reason || null } : {}),
-    onSuccess: refresh,
+    onSuccess: (out) => {
+      setDecided({ base: run, out });
+      return refresh();
+    },
   });
-  const latest = decide.data ?? run;
+  const latest = decided && decided.base === run ? decided.out : run;
   const pv = latest.preview;
   const when = (v: string | null | undefined) => formatDateTime(v);
   const irreversible = useMemo(() => pv.notify.some((n) => n.irreversible && n.count > 0), [pv]);

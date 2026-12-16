@@ -30,6 +30,7 @@ from ontobot.objects.lineage import object_lineage
 from ontobot.objects.reader import resolve
 from ontobot.ontology import registry
 from ontobot.ontology.models import ObjectTypeDef
+from ontobot.query import visibility
 from ontobot.query.executor import in_scope
 from ontobot.query.records import display
 from ontobot.query.validator import check_scopes
@@ -364,12 +365,25 @@ async def list_conflicts(
     user: Curator,
     status: Annotated[ConflictStatus | None, Query()] = None,
 ) -> list[SyncConflictOut]:
-    """편집 충돌. 상태를 주지 않으면 살아 있는 것(open·acknowledged)."""
-    readable = await rbac.readable_types(db, user.id)
+    """편집 충돌. 상태를 주지 않으면 살아 있는 것(open·acknowledged). 질의와 같은 권한 —
+    읽기 행 정책 밖 객체와 숨긴 속성의 충돌은 보이지 않는다."""
     schema = registry.current()
+    if schema is None:
+        return []
+    acc = await rbac.access(db, user.id)
+    conflicts = [
+        c
+        for c in await edits.list_conflicts(db, sorted(acc.readable), status)
+        if visibility.property_visible(acc, c.type, c.property)
+    ]
+    shown = await visibility.visible_keys(
+        db, schema.document, acc, [(c.type, c.pk) for c in conflicts]
+    )
     out = []
-    for c in await edits.list_conflicts(db, sorted(readable), status):
-        t = schema.document.object_type(c.type) if schema is not None else None
+    for c in conflicts:
+        if (c.type, c.pk) not in shown:
+            continue
+        t = schema.document.object_type(c.type)
         prop = t.property(c.property) if t is not None else None
         out.append(
             SyncConflictOut(
@@ -393,19 +407,39 @@ async def list_conflicts(
     return out
 
 
+async def _require_edit_visible(
+    db: Db,
+    user_id: int,
+    target: tuple[str, str, str] | None,
+    *,
+    missing: str = "conflict_not_found",
+) -> None:
+    """(타입, pk, 속성)을 이 사람이 볼 수 있어야 한다 — 아니면 없는 것과 같다(404)."""
+    schema = registry.current()
+    if target is not None and schema is not None:
+        acc = await rbac.access(db, user_id)
+        key = (target[0], target[1])
+        if visibility.property_visible(acc, target[0], target[2]) and key in (
+            await visibility.visible_keys(db, schema.document, acc, [key])
+        ):
+            return
+    what = "편집" if missing == "edit_not_found" else "충돌"
+    raise ProblemError(404, f"{what}을 찾을 수 없습니다", code=missing)
+
+
 @edits_router.post("/sync-conflicts/{conflict_id}/acknowledge", status_code=204)
 async def acknowledge_conflict(conflict_id: int, db: Db, user: Curator) -> None:
-    """충돌을 확인했다고 표시한다. 편집 값은 그대로 이긴다 — 낡았으면 편집을 해제한다."""
-    readable = await rbac.readable_types(db, user.id)
+    """충돌을 확인했다고 표시한다. 편집 값은 그대로 이긴다 — 낡았으면 편집을 해제한다.
+
+    볼 수 없는 충돌은 상태와 무관하게 없는 것과 같다(404) — 상태를 먼저 보면 409·404 가 갈려
+    권한 밖 충돌의 존재가 드러났다."""
+    await _require_edit_visible(db, user.id, await edits.conflict_target(db, conflict_id))
     try:
         target = await edits.acknowledge_conflict(db, conflict_id, user.id)
     except edits.NotFound as e:
         raise ProblemError(404, str(e), code="conflict_not_found") from e
     except edits.EditError as e:
         raise ProblemError(409, str(e), code="conflict_not_open") from e
-    if target[0] not in readable:
-        # 읽을 수 없는 타입이면 없는 것과 같다 — 위 변경은 요청 트랜잭션과 함께 롤백된다.
-        raise ProblemError(404, "충돌을 찾을 수 없습니다", code="conflict_not_found")
     audit.record(
         db,
         audit.EDIT_CONFLICT_ACKNOWLEDGED,
@@ -417,10 +451,21 @@ async def acknowledge_conflict(conflict_id: int, db: Db, user: Curator) -> None:
 
 @edits_router.delete("/object-edits/{edit_id}", status_code=204)
 async def clear_edit(edit_id: int, db: Db, user: Curator) -> None:
-    """편집을 해제한다 — 보이는 값이 원천 값으로 돌아간다(PRD 5.3)."""
+    """편집을 해제한다 — 보이는 값이 원천 값으로 돌아간다(PRD 5.3).
+
+    쓰기다 — 그 타입을 **편집**할 수 있고 쓰기 행 정책 안이어야 한다(읽기만으로 남의 승인된 편집을
+    되돌리던 구멍, 점검 2026-12-16). 읽을 수도 없으면 404, 읽기만 되면 403."""
     target = await edits.edit_target(db, edit_id)
-    if target is None or target[0] not in await rbac.readable_types(db, user.id):
+    if target is None:
         raise ProblemError(404, "편집을 찾을 수 없습니다", code="edit_not_found")
+    await _require_edit_visible(db, user.id, target, missing="edit_not_found")
+    schema = registry.current()
+    acc = await rbac.access(db, user.id)
+    key = (target[0], target[1])
+    if schema is None or key not in await visibility.visible_keys(
+        db, schema.document, acc, [key], write=True
+    ):
+        raise ProblemError(403, "이 편집을 해제할 권한이 없습니다", code="forbidden")
     try:
         await edits.clear_edit(db, edit_id, user.id)
     except edits.EditError as e:

@@ -241,6 +241,13 @@ def _domain_errors() -> Iterator[None]:
         raise ProblemError(404, "골든셋을 찾을 수 없습니다", code="golden_set_not_found") from e
     except golden.ItemNotFound as e:
         raise ProblemError(404, "문항을 찾을 수 없습니다", code="golden_item_not_found") from e
+    except golden.OutOfReach as e:
+        raise ProblemError(
+            403,
+            "읽을 수 없는 타입을 읽는 역할·문항입니다",
+            detail=f"평가 결과에 답이 남습니다 — 읽을 수 없는 타입: {', '.join(e.types)}",
+            code="golden_out_of_reach",
+        ) from e
     except golden.NameTaken as e:
         raise ProblemError(409, "같은 이름의 골든셋이 있습니다", code="golden_set_exists") from e
     except chat_feedback.FeedbackNotFound as e:
@@ -293,6 +300,7 @@ async def delete_set(set_id: int, db: Db, user: Builder) -> Response:
 async def create_item(set_id: int, body: ItemIn, db: Db, user: Builder) -> ItemOut:
     with _domain_errors():
         gs = await golden.get_set(db, set_id)
+        await golden.check_item(db, gs, body.test_role, actor_id=user.id)
         item = await golden.save_item(
             db, gs, body.model_dump(exclude={"key"}), actor_id=user.id, key=body.key
         )
@@ -304,9 +312,9 @@ async def patch_item(set_id: int, item_id: int, body: ItemPatch, db: Db, user: B
     with _domain_errors():
         gs = await golden.get_set(db, set_id)
         item = await golden.get_item(db, gs, item_id)
-        await golden.save_item(
-            db, gs, body.model_dump(exclude_unset=True), actor_id=user.id, item=item
-        )
+        fields = body.model_dump(exclude_unset=True)
+        await golden.check_item(db, gs, fields.get("test_role", item.test_role), actor_id=user.id)
+        await golden.save_item(db, gs, fields, actor_id=user.id, item=item)
     return _item(item)
 
 
@@ -328,11 +336,13 @@ def _feedback(v: chat_feedback.FeedbackView) -> FeedbackItemOut:
 @router.get("/feedback")
 async def feedback_list(
     db: Db,
-    _: Builder,
+    user: Builder,
     status: chat_feedback.FeedbackStatus | None = "open",
     rating: chat_feedback.Rating | None = "down",
 ) -> list[FeedbackItemOut]:
-    return [_feedback(v) for v in await chat_feedback.listing(db, status=status, rating=rating)]
+    """보는 사람의 데이터 권한으로 거른다 — 피드백에는 질문한 사람이 읽은 값이 있다."""
+    views = await chat_feedback.listing(db, status=status, rating=rating, viewer_id=user.id)
+    return [_feedback(v) for v in views]
 
 
 @router.post("/feedback/{feedback_id}/promote", status_code=201)

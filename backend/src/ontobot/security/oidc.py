@@ -118,7 +118,9 @@ def safe_return_to(value: str | None) -> str:
     return value
 
 
-async def begin(db: AsyncSession, settings: Settings, return_to: str | None) -> str:
+async def begin(db: AsyncSession, settings: Settings, return_to: str | None) -> tuple[str, str]:
+    """인가 URL 과 state. 호출부는 state 를 이 브라우저의 쿠키에 묶는다 — 콜백이 쿠키와 대조해
+    남이 시작한 로그인의 콜백 링크를 피해자 브라우저에서 여는 로그인 CSRF 를 막는다."""
     p = await provider(settings)
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
@@ -144,7 +146,7 @@ async def begin(db: AsyncSession, settings: Settings, return_to: str | None) -> 
             "code_challenge_method": "S256",
         }
     )
-    return f"{p.authorization_endpoint}?{query}"
+    return f"{p.authorization_endpoint}?{query}", state
 
 
 @dataclass(frozen=True)

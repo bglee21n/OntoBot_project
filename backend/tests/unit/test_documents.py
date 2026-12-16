@@ -96,6 +96,28 @@ def test_extract_pdf_text_layer() -> None:
     assert kind == "application/pdf" and "Risk grade 4" in text
 
 
+def test_extract_pdf_page_limit_and_odd_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 쪽 수 상한, 그리고 pypdf 가 PdfReadError 말고 내는 예외도 500 이 아니라 거절이다.
+    pypdf = pytest.importorskip("pypdf")
+    import io
+
+    w = pypdf.PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(width=100, height=100)
+    buf = io.BytesIO()
+    w.write(buf)
+    monkeypatch.setattr(extract, "MAX_PAGES", 2)
+    with pytest.raises(extract.ExtractError, match="쪽이 너무 많습니다"):
+        extract.extract("p.pdf", buf.getvalue())
+
+    def broken(*_: object, **__: object) -> None:
+        raise KeyError("/Root")
+
+    monkeypatch.setattr(pypdf, "PdfReader", broken)
+    with pytest.raises(extract.ExtractError, match="PDF 를 읽을 수 없습니다"):
+        extract.extract("p.pdf", buf.getvalue())
+
+
 def test_vector_index_ddl_rejects_unsafe_model_names() -> None:
     from ontobot.documents import vector_index
 

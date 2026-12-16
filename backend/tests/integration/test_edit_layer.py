@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from ontobot.db.models.objects import ObjectEdit, SyncConflict
-from ontobot.db.models.security import AuditLog, Role
+from ontobot.db.models.security import AuditLog, GroupPropertyHide, Role
 from ontobot.db.session import session_scope
 from ontobot.objects import edits
 from ontobot.objects.reader import CompiledQuery, existing_values, resolve, run_query
@@ -224,7 +224,11 @@ async def _anyone() -> tuple[str, str, int]:
 
 
 async def _user(
-    make_user: MakeUser, *roles: str, types: tuple[str, ...] = ("Facility",)
+    make_user: MakeUser,
+    *roles: str,
+    types: tuple[str, ...] = ("Facility",),
+    edit: bool = True,
+    hide: tuple[str, ...] = (),
 ) -> tuple[str, str, int]:
     # 이름의 test_ 접두어: 시드 역할 검사(test_schema)가 테스트가 만든 역할을 구분한다.
     role = f"test_reader_{uuid.uuid4().hex[:8]}"
@@ -232,7 +236,9 @@ async def _user(
         r = Role(name=role, description="테스트")
         db.add(r)
         await db.flush()
-        await add_group(db, role, types)
+        gid = await add_group(db, role, types, edit=edit)
+        for prop in hide:
+            db.add(GroupPropertyHide(group_id=gid, object_type="Facility", property=prop))
         await db.commit()
     return await make_user(role, *roles)
 
@@ -305,3 +311,31 @@ async def test_conflict_list_acknowledge_and_clear_edit_api(client, make_user) -
             )
         )
     assert events == {"objects.edit_cleared", "objects.conflict_acknowledged"}
+
+
+async def test_conflicts_and_clearing_follow_property_and_edit_permissions(
+    client, make_user
+) -> None:
+    # 충돌·편집 해제도 질의와 같은 권한 — 숨긴 속성의 충돌은 보이지 않고, 편집 해제(쓰기)는 타입
+    # 편집 권한이 있어야 한다(읽기만으로 남의 승인된 편집을 되돌리던 구멍, 점검 2026-12-16).
+    src = await _synced()
+    edit_id = await _edit(src, 3, "risk_grade", 1)
+    await _set_source_risk(src, 3, 2)
+
+    hidden = await _user(make_user, "modeler", hide=("risk_grade",))
+    assert (await login(client, hidden[0], hidden[1])).status_code == 200
+    listed = (await client.get("/api/v1/sync-conflicts")).json()
+    assert edit_id not in [c["edit_id"] for c in listed]
+    assert (await client.delete(f"/api/v1/object-edits/{edit_id}")).status_code == 404
+
+    reader = await _user(make_user, "modeler", edit=False)
+    assert (await login(client, reader[0], reader[1])).status_code == 200
+    listed = (await client.get("/api/v1/sync-conflicts")).json()
+    conflict = next(c for c in listed if c["edit_id"] == edit_id)
+    assert (await client.delete(f"/api/v1/object-edits/{edit_id}")).status_code == 403
+    # 볼 수 없는 사람에게는 상태와 무관하게 404 — 확인(acknowledge)도 마찬가지다.
+    assert (await login(client, hidden[0], hidden[1])).status_code == 200
+    r = await client.post(f"/api/v1/sync-conflicts/{conflict['id']}/acknowledge")
+    assert r.status_code == 404
+    async with session_scope() as db:
+        assert (await db.get(ObjectEdit, edit_id)).cleared_at is None  # type: ignore[union-attr]

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from ontobot.actions import runner
+from ontobot.actions import rules, runner
 from ontobot.api.deps import CurrentUser, Db, User
 from ontobot.api.errors import ProblemError
 from ontobot.config import get_settings
@@ -24,6 +24,7 @@ from ontobot.db.models.security import AppUser
 from ontobot.notify import config as notify_config
 from ontobot.ontology import registry
 from ontobot.ontology.models import ActionTypeDef
+from ontobot.query import visibility
 from ontobot.security import rbac
 from ontobot.security.pii import mask_contact
 
@@ -177,8 +178,21 @@ async def _names(db: Db, ids: set[int | None]) -> dict[int, str]:
     return {r.id: r.display_name for r in rows}
 
 
+async def _visible_runs(db: Db, user_id: int, runs: list[ActionRun]) -> list[ActionRun]:
+    """질의와 같은 권한으로 거른 실행 기록 — 대상 타입 읽기 + 읽기 행 정책(점검 2026-12-16)."""
+    schema = registry.current()
+    if schema is None:
+        return []
+    acc = await rbac.access(db, user_id)
+    shown = await visibility.visible_keys(
+        db, schema.document, acc, [(r.target_type, r.target_pk) for r in runs]
+    )
+    return [r for r in runs if (r.target_type, r.target_pk) in shown]
+
+
 async def _out(db: Db, user: CurrentUser, runs: list[ActionRun]) -> list[ActionRunOut]:
     schema = registry.current()
+    acc = await rbac.access(db, user.id)
     ids: set[int | None] = {r.decided_by for r in runs}
     ids.update(r.requested_by for r in runs)
     names = await _names(db, ids)
@@ -206,7 +220,10 @@ async def _out(db: Db, user: CurrentUser, runs: list[ActionRun]) -> list[ActionR
                 params=r.params,
                 status=r.status,  # type: ignore[arg-type]
                 origin=r.origin,
-                preview=PreviewOut.model_validate(r.preview),
+                # 보는 사람에게 숨긴 속성의 값(지금 값·바뀔 값)은 가린다.
+                preview=PreviewOut.model_validate(
+                    rules.redact_preview(r.preview, acc.of(r.target_type).hidden)
+                ),
                 requested_by=names.get(r.requested_by),
                 decided_by=names.get(r.decided_by) if r.decided_by else None,
                 decided_at=r.decided_at,
@@ -254,7 +271,7 @@ async def _out(db: Db, user: CurrentUser, runs: list[ActionRun]) -> list[ActionR
 
 async def _one(db: Db, user: CurrentUser, run_id: int) -> ActionRunOut:
     run = await db.get(ActionRun, run_id, populate_existing=True)
-    if run is None or run.target_type not in await rbac.readable_types(db, user.id):
+    if run is None or not await _visible_runs(db, user.id, [run]):
         raise ProblemError(404, "실행 기록을 찾을 수 없습니다", code="action_not_found")
     return (await _out(db, user, [run]))[0]
 
@@ -293,7 +310,7 @@ async def list_runs(
     if status is not None:
         q = q.where(ActionRun.status == status)
     runs = list(await db.scalars(q.order_by(ActionRun.id.desc()).limit(limit)))
-    out = await _out(db, user, runs)
+    out = await _out(db, user, await _visible_runs(db, user.id, runs))
     if scope == "to_decide":
         out = [r for r in out if r.can_approve]
     return out

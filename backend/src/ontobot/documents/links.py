@@ -140,11 +140,19 @@ async def scan(
             for k, v in fields.items():
                 setattr(link, k, v)
     scanned = {t.api_name for t in doc.object_types if t.api_name in access.readable}
-    stale = [
-        link.id
+    gone = [
+        (key, link)
         for key, link in existing.items()
         if key not in seen and link.status == "candidate" and key[0] in scanned
     ]
+    # 이 사람이 이번에 볼 수 있던 객체의 후보만 "더는 안 맞는다"고 말할 수 있다 — 행 정책 밖
+    # 객체의 후보(다른 사람이 찾아 둔 것)는 이름표에 없었을 뿐이다(점검 2026-12-16).
+    scopes = _scopes(doc, access)
+    stale: list[int] = []
+    for t in {key[0] for key, _ in gone}:
+        pks = [key[1] for key, _ in gone if key[0] == t]
+        allowed = await in_scope(db, t, pks, scopes.get(t))
+        stale += [link.id for key, link in gone if key[0] == t and key[1] in allowed]
     if stale and not truncated:  # 다 못 봤으면 "더는 안 맞는다"고 말할 수 없다
         await db.execute(delete(DocumentLink).where(DocumentLink.id.in_(stale)))
     result = ScanResult(

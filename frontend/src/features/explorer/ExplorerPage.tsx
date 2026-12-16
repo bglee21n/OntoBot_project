@@ -128,9 +128,14 @@ function Explorer() {
     [maxNodes],
   );
 
+  // 넓히기 차례 — 늦게 끝난 앞 요청(A)이 새로 연 그래프(B)를 덮지 않게 마지막 것만 반영한다.
+  const growSeq = useRef(0);
+
   /** 루트에서 깊이 d 까지 1홉을 너비 우선으로 되풀이한다(상한에 닿으면 멈춘다). */
   const grow = useCallback(
     async (s: GraphState, rootKey: string, d: number) => {
+      const seq = ++growSeq.current;
+      const stale = () => seq !== growSeq.current;
       setBusy(true);
       setError(null);
       try {
@@ -138,14 +143,18 @@ function Explorer() {
         for (let level = 0; level < d; level++) {
           const next = frontier(cur, rootKey, d);
           if (!next.length || cur.nodes.size >= maxNodes) break;
-          for (const k of next) cur = await fetchOne(cur, k);
+          for (const k of next) {
+            cur = await fetchOne(cur, k);
+            if (stale()) return;
+          }
         }
-        setGraph(cur);
+        if (!stale()) setGraph(cur);
       } catch (e) {
+        if (stale()) return;
         setError(e);
         setGraph(s);
       } finally {
-        setBusy(false);
+        if (!stale()) setBusy(false);
       }
     },
     [fetchOne, maxNodes],
@@ -179,12 +188,14 @@ function Explorer() {
       expand: (key: string) => {
         const s = graphRef.current;
         if (!s) return;
+        const seq = ++growSeq.current;
+        const current = () => seq === growSeq.current;
         setBusy(true);
         setError(null);
         fetchOne(s, key)
-          .then(setGraph)
-          .catch(setError)
-          .finally(() => setBusy(false));
+          .then((g) => current() && setGraph(g))
+          .catch((e: unknown) => current() && setError(e))
+          .finally(() => current() && setBusy(false));
       },
       collapse: (key: string) => setGraph((s) => (s ? collapse(s, key) : s)),
     }),

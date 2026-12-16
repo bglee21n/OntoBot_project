@@ -295,8 +295,23 @@ async def acknowledge_conflict(
     return row.type, row.pk, row.property
 
 
+async def conflict_target(db: AsyncSession, conflict_id: int) -> tuple[str, str, str] | None:
+    """충돌의 (type, pk, 속성) — 상태를 바꾸기 **전에** 권한을 판정하려고 쓴다(권한 밖이면
+    상태와 무관하게 없는 것과 같아야 한다)."""
+    row = (
+        await db.execute(
+            text(
+                "SELECT e.type, e.pk, e.property FROM sync_conflict c "
+                "JOIN object_edit e ON e.id = c.edit_id WHERE c.id = :id"
+            ),
+            {"id": conflict_id},
+        )
+    ).first()
+    return (row.type, row.pk, row.property) if row else None
+
+
 async def edit_target(db: AsyncSession, edit_id: int) -> tuple[str, str, str] | None:
-    """편집의 (type, pk, 속성) — 해제 전에 권한(타입 읽기)을 판정하려고 쓴다."""
+    """편집의 (type, pk, 속성) — 해제 전에 권한(타입 편집·쓰기 행 정책)을 판정하려고 쓴다."""
     row = (
         await db.execute(
             text("SELECT type, pk, property FROM object_edit WHERE id = :id"), {"id": edit_id}

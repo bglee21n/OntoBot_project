@@ -152,7 +152,18 @@ export function ChatPage() {
         {conversations.isError && <ErrorBox error={conversations.error} />}
         {conversations.data?.length === 0 && <p className="muted">{t.noConversations}</p>}
         {conversations.data?.map((c) => (
-          <NavLink key={c.id} to={`/chat/${c.id}`} title={c.title ?? ""}>
+          // 답을 받는 중에는 다른 대화로 옮기지 않는다 — 받던 턴이 다른 대화 아래 그려지고 끝날 때
+          // 원래 대화로 끌려갔다(새 대화 단추와 같다).
+          <NavLink
+            key={c.id}
+            to={`/chat/${c.id}`}
+            title={c.title ?? ""}
+            aria-disabled={sending || undefined}
+            className={({ isActive }) => [isActive ? "active" : "", sending ? "disabled" : ""].join(" ").trim() || undefined}
+            onClick={(e) => {
+              if (sending) e.preventDefault();
+            }}
+          >
             {c.title || `#${c.id}`}
           </NavLink>
         ))}

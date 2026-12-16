@@ -167,7 +167,7 @@ wsl -d ontobot -u root -- cat /opt/ontobot/state.env
 새 판의 설정이 `llm.yaml.new` 로 놓입니다.
 
 1. `llm.yaml.new` 에서 그 역할 줄을 `llm.yaml` 의 `roles:` 아래에 옮겨 적습니다(30.5).
-2. `docker compose up -d` 로 앱을 다시 띄웁니다.
+2. `docker compose restart api worker` 로 앱을 다시 띄웁니다(`config/` 의 파일은 `up -d` 로는 다시 읽지 않습니다 — 30장).
 
 그 전까지는 문서 넣기가 "임베딩 모델이 설정되지 않아…"로 막힙니다. **"Ollama 에 없는 모델"** 이 보이면 개발팀에 모델을
 담은 번들(`--with-models`)을 요청하세요.

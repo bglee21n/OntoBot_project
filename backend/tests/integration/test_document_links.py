@@ -119,3 +119,62 @@ async def test_scan_confirm_and_permissions(
     nobody, npw, _ = await make_user("user")
     assert (await login(client, nobody, npw)).status_code == 200
     assert (await client.get(f"/api/v1/objects/Facility/{f1}/documents")).status_code == 404
+
+
+async def test_rescan_keeps_candidates_outside_the_scanners_row_policy(
+    sample_published: None, client: httpx.AsyncClient, make_user: MakeUser
+) -> None:
+    # 행 정책으로 일부 시설만 보는 사람이 다시 찾아도, 볼 수 없는 시설의 후보(다른 사람이 찾아 둔
+    # 것)는 지워지지 않는다(점검 2026-12-16).
+    from ontobot.db.models.security import GroupRowPolicy
+
+    tag = uuid.uuid4().hex[:8]
+    high, low = f"RH-{tag}", f"RL-{tag}"
+    async with session_scope() as db:
+        await upsert_objects(
+            db,
+            "Facility",
+            [
+                (high, {"facility_id": high, "name": f"정책밖시설-{tag}", "risk_grade": 5}),
+                (low, {"facility_id": low, "name": f"정책안시설-{tag}", "risk_grade": 1}),
+            ],
+        )
+        await db.commit()
+    full, fpw, fid = await make_user("modeler")
+    scoped, spw, sid = await make_user("modeler")
+    async with session_scope() as db:
+        docs = await add_group(db, f"rd_{tag}", [], edit=False)  # 문서 그룹 — 타입 권한 없음
+        await admin.set_members(db, actor_id=None, group_id=docs, user_ids=[fid, sid], via="t")
+        g_full = await add_group(db, f"rf_{tag}", ["Facility"], edit=False)
+        await admin.set_members(db, actor_id=None, group_id=g_full, user_ids=[fid], via="t")
+        g_scoped = await add_group(db, f"rs_{tag}", ["Facility"], edit=False)
+        db.add(
+            GroupRowPolicy(
+                group_id=g_scoped,
+                object_type="Facility",
+                applies_to="read",
+                filters=[{"property": "risk_grade", "op": "lte", "value": 2}],
+            )
+        )
+        await admin.set_members(db, actor_id=None, group_id=g_scoped, user_ids=[sid], via="t")
+        await db.commit()
+
+    body = f"정책밖시설-{tag} 과 정책안시설-{tag} 을 함께 점검한다.".encode()
+    assert (await login(client, full, fpw)).status_code == 200
+    r = await client.post(
+        "/api/v1/documents",
+        data={"group_id": str(docs)},
+        files={"file": (f"scope-{tag}.md", body, "text/markdown")},
+    )
+    assert r.status_code == 201, r.text
+    doc_id = r.json()["id"]
+    r = (await client.post(f"/api/v1/documents/{doc_id}/links/scan")).json()
+    assert (r["found"], r["added"]) == (2, 2)
+
+    assert (await login(client, scoped, spw)).status_code == 200
+    r = (await client.post(f"/api/v1/documents/{doc_id}/links/scan")).json()
+    assert (r["found"], r["added"], r["removed"]) == (1, 0, 0)
+
+    assert (await login(client, full, fpw)).status_code == 200
+    links = (await client.get(f"/api/v1/documents/{doc_id}/links")).json()
+    assert {x["object_pk"] for x in links} == {high, low}

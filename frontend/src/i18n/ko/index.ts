@@ -174,6 +174,7 @@ export const ko = {
     enable: "다시 사용",
     saveRoles: "역할 저장",
     selfNote: "자기 계정은 정지하거나 관리자 역할을 뺄 수 없습니다.",
+    disableConfirm: (name: string) => `${name} 계정을 정지할까요? 그 계정의 로그인 세션이 모두 끊깁니다.`,
     sessionNote: "역할을 바꾸거나 정지하면 그 사용자의 로그인 세션이 끊깁니다.",
     permissionsHint:
       "역할마다 읽을 수 있는 객체 타입을 고릅니다. 관리자 역할도 여기서 고르지 않으면 데이터를 읽지 못합니다.",

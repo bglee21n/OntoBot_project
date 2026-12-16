@@ -6,7 +6,9 @@
 PII(TRD 9.2): 호출부가 ``protect`` 로 이번 요청의 PII 값(``pii_kind`` 속성의 실제 값)을 알려 준다.
 - 외부 공급자(``external: true``)면 요청을 가역 토큰(``⟦P1⟧``)으로 바꿔 보내고 응답을 되돌린다.
   호출부는 언제나 원값만 본다 — 근거 대조도 원값으로 한다.
-- 호출 기록(``calls``)의 프롬프트·응답은 공급자와 무관하게 **마스킹**해서 남긴다.
+- 호출 기록(``calls``)의 프롬프트·응답은 공급자와 무관하게 **마스킹**해서 남긴다. 나중에 알린 값도
+  이미 남긴 기록에 소급한다. 다만 외부 공급자에 이미 보낸 요청은 되돌릴 수 없다 — 질문 문장에 든
+  PII 는 플래너 요청에 그대로 간다(값을 알기 전이다).
 """
 
 from __future__ import annotations
@@ -94,8 +96,18 @@ class LLMGateway:
         self._tokens = Tokenizer()
 
     def protect(self, values: Iterable[str]) -> None:
-        """이번 요청의 PII 값. 외부 공급자에는 토큰으로, 기록에는 마스킹해서 남긴다."""
+        """이번 요청의 PII 값. 외부 공급자에는 토큰으로, 기록에는 마스킹해서 남긴다.
+
+        앞서 남긴 기록도 새로 알게 된 값으로 다시 가린다 — 플래너 호출은 계획을 검증한
+        **뒤에야** 그 요청의 PII 값을 알 수 있어, 그대로 두면 트레이스 ``llm_calls`` 에 원값이
+        남았다(점검 2026-12-16).
+        """
         self._tokens.add(values)
+        for c in self.calls:
+            c.messages = [{**m, "content": self._mask(m["content"])} for m in c.messages]
+            c.output = self._mask(c.output)
+            if c.error:
+                c.error = self._mask(c.error)
 
     @property
     def protected(self) -> frozenset[str]:

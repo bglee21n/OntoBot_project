@@ -40,12 +40,21 @@ def ollama_models(base: str = "http://127.0.0.1:11434") -> list[str] | None:
     return sorted(m["name"] for m in data.get("models", []))
 
 
+def _tagged(name: str) -> str:
+    """태그 없는 모델 이름은 Ollama 가 ``:latest`` 로 적는다.
+
+    ``bge-m3`` 와 ``bge-m3:latest`` 는 같다(``ontobotctl`` 의 모델 확인과 같은 규칙).
+    """
+    return name if ":" in name.rsplit("/", 1)[-1] else f"{name}:latest"
+
+
 def missing_models(root: Path) -> list[str]:
     have = ollama_models()
     need = required_models(root)
     if have is None:
         return [f"{m}(Ollama 응답 없음)" for m in need]
-    return [m for m in need if m not in have]
+    tagged = {_tagged(h) for h in have}
+    return [m for m in need if _tagged(m) not in tagged]
 
 
 def _run_json_lines(*cmd: str) -> list[dict[str, Any]] | None:

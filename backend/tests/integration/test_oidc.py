@@ -21,6 +21,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 
+from ontobot.api.auth import OIDC_STATE_COOKIE
 from ontobot.config import get_settings
 from ontobot.db.models.security import AuditLog
 from ontobot.db.session import session_scope
@@ -127,6 +128,10 @@ async def _start(client: httpx.AsyncClient, idp: FakeIdp, return_to: str = "/ont
     return idp.authorize(res.headers["location"])
 
 
+def _bind(client: httpx.AsyncClient, state: str) -> None:
+    client.cookies.set(OIDC_STATE_COOKIE, state)
+
+
 async def _callback(client: httpx.AsyncClient, state: str, code: str = "code-1") -> httpx.Response:
     return await client.get("/api/v1/auth/callback", params={"code": code, "state": state})
 
@@ -141,7 +146,8 @@ async def test_full_login_creates_user_with_default_role(client, idp: FakeIdp) -
     res = await _callback(client, state)
     assert res.status_code == 302
     assert res.headers["location"] == f"{FRONT}/ontology"
-    assert "httponly" in res.headers["set-cookie"].lower()
+    session = [c for c in res.headers.get_list("set-cookie") if "ontobot_session" in c]
+    assert session and "httponly" in session[0].lower()
 
     me = (await client.get("/api/v1/auth/me")).json()
     assert me["display_name"] == "앨리스" and me["roles"] == ["user"]
@@ -169,8 +175,22 @@ async def test_state_cannot_be_replayed(client, idp: FakeIdp) -> None:
     state = await _start(client, idp)
     assert (await _callback(client, state)).headers["location"] == f"{FRONT}/ontology"
     await client.post("/api/v1/auth/logout")
+    _bind(client, state)  # 쿠키가 맞아도 state 는 한 번뿐이다
     again = await _callback(client, state)
     assert again.headers["location"] == f"{FRONT}/login?error=sso_failed"
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+async def test_callback_from_a_browser_that_did_not_start_the_login_fails(
+    client, idp: FakeIdp
+) -> None:
+    # 로그인 CSRF: 공격자가 자기 계정으로 시작한 로그인의 콜백 링크를 피해자 브라우저에서 열게 한다.
+    idp.sub = "mallory-csrf"
+    state = await _start(client, idp)
+    client.cookies.clear()  # 다른 브라우저 — state 쿠키가 없다
+    assert "error=sso_failed" in (await _callback(client, state)).headers["location"]
+    _bind(client, "another-login")  # 이 브라우저가 시작한 다른 로그인의 쿠키
+    assert "error=sso_failed" in (await _callback(client, state)).headers["location"]
     assert (await client.get("/api/v1/auth/me")).status_code == 401
 
 
@@ -181,6 +201,7 @@ async def test_state_survives_a_failed_attempt_as_consumed(client, idp: FakeIdp)
     idp.tamper = lambda c: {**c, "aud": "someone-else"}
     assert "error=sso_failed" in (await _callback(client, state)).headers["location"]
     idp.tamper = lambda c: c
+    _bind(client, state)  # 실패 응답이 지운 쿠키를 되살려도 state 는 이미 소비됐다
     assert "error=sso_failed" in (await _callback(client, state)).headers["location"]
 
 
@@ -204,7 +225,9 @@ async def test_bad_id_tokens_are_rejected(client, idp: FakeIdp, label: str, muta
     mutate(idp)
     res = await _callback(client, state)
     assert res.headers["location"] == f"{FRONT}/login?error=sso_failed", label
-    assert "set-cookie" not in res.headers
+    # 세션 쿠키는 없고, state 쿠키는 지운다.
+    cookies = res.headers.get_list("set-cookie")
+    assert all(c.startswith(f"{OIDC_STATE_COOKIE}=") for c in cookies), cookies
     assert (await client.get("/api/v1/auth/me")).status_code == 401
 
 
