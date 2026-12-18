@@ -7,8 +7,8 @@ OntoBot 에서 백업하는 것은 **PostgreSQL(모든 기록의 원본)** 하�
 | --- | --- | --- | --- |
 | 매일 자동 | 매일 02:30(최대 10분 늦게 시작) | `20261026-023512-daily.dump` | 최근 14개만 남김 |
 | 업그레이드 직전 자동 | 업그레이드를 시작할 때 | `20261025-161240-before-0.1.0-2098e81ffd-m2.dump` | 롤백에 쓰므로 정리에서 **빼 둠** |
-| 화면에서 | 배포 콘솔 **지금 백업** | `20261025-160849-console.dump` | 14개 규칙에 포함 |
-| 명령으로 | `ontobotctl backup --label 이름` | `20261025-160855-before-change.dump` | 14개 규칙에 포함 |
+| 화면에서 | 배포 콘솔 **지금 백업** | `20261216-123326-console.dump` | 14개 규칙에 포함 |
+| 명령으로 | `ontobotctl backup --label 이름` | `20261216-123332-before-change.dump` | 14개 규칙에 포함 |
 
 백업 파일은 서버의 `/opt/ontobot/backups/` 에 생기고, 설치 때 정한 윈도 폴더(`C:\OntoBot\backups`)에도 복사됩니다.
 
@@ -32,11 +32,11 @@ wsl -d ontobot -u root -- ls -l /opt/ontobot/backups
 
 | 부분 | 내용 |
 | --- | --- |
-| 머리 | **백업 성공** · 실행 manual.capture · 시작·끝 시각 |
-| 단계 | `DB 백업 → backups/20261025-160849-console.dump` |
+| 머리 | **진행 중**(끝나면 **성공**) · 실행 manual.capture · 시작·끝 시각 |
+| 단계 | `DB 백업 → backups/20261216-123326-console.dump` |
 | 출력 | 콘솔이 실행한 명령(`ontobotctl --json --non-interactive backup --label console`)과 그 결과 |
 
-이 책의 데이터는 작아서 1초 만에 끝났습니다(파일 크기 156K). 데이터가 많으면 몇 분 걸립니다.
+이 책의 데이터는 작아서 몇 초 만에 끝났습니다(파일 크기 299K). 데이터가 많으면 몇 분 걸립니다.
 
 ![백업 작업 — 끝난 모습](images/19-backup/backup-done.png)
 

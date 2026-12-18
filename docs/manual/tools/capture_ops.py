@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -31,7 +32,8 @@ def env_value(key: str) -> str:
     raise SystemExit(f"{key} 가 .env 에 없습니다")
 
 
-os.environ.setdefault("ONTOBOT_MANUAL_PASSWORD", env_value("ONTOBOT_MANUAL_PASSWORD"))
+if not os.environ.get("ONTOBOT_MANUAL_PASSWORD"):  # 환경변수가 앞선다(새 시험 설치본을 무작위 값으로 만들 때)
+    os.environ["ONTOBOT_MANUAL_PASSWORD"] = env_value("ONTOBOT_MANUAL_PASSWORD")
 
 from playwright.sync_api import Browser, Locator, Page, sync_playwright  # noqa: E402
 from shots import (  # noqa: E402
@@ -97,7 +99,8 @@ def console_tab(pg: Page, label: str) -> None:
 
 
 def nav(pg: Page, label: str) -> None:
-    pg.locator("nav.sidenav").get_by_role("link", name=label, exact=True).click()
+    # 메뉴 이름 뒤에 숫자 표지(Action 의 승인 대기 수)가 붙을 수 있다 — 이름으로 시작하는 링크를 고른다.
+    pg.locator("nav.sidenav").get_by_role("link", name=re.compile(rf"^{re.escape(label)}(\s+\d+)?$")).click()
     pg.wait_for_load_state("networkidle")
     pg.wait_for_timeout(1200)
 
@@ -222,12 +225,13 @@ def ch_web(c: Ctx) -> None:
             "admin-page",
             full=True,
             marks=[
+                # 하위 메뉴는 위에 붙어 있다(sticky) — 아래 카드로 스크롤하기 전에 자리를 잰다.
+                (pg.locator("nav.subnav"), 6, "below"),
                 (pg.locator("main .card").first.locator("code"), 1, "below"),
                 (pg.get_by_role("link", name="배포 콘솔 열기(업그레이드·롤백·백업)"), 2, "below"),
                 (card("운영 지표"), 3),
                 (card("성공 지표 목표"), 4),
                 (card("객체 탐색 확장 한도"), 5),
-                (pg.locator("nav.subnav"), 6, "right"),
             ],
         )
         pg.locator(".user-menu-button").click()
@@ -238,6 +242,7 @@ def ch_web(c: Ctx) -> None:
 
 # ---------------------------------------------------------------- 7장 사용자 계정
 
+ROLE_KO = {"user": "사용자", "domain_expert": "현업 전문가", "modeler": "모델러", "bot_builder": "챗봇 빌더", "admin": "관리자"}
 USERS = [
     ("kim.user", "김사용", ["user"]),
     ("lee.modeler", "이모델", ["modeler", "user"]),
@@ -255,10 +260,13 @@ def _add_user(pg: Page, username: str, display: str, roles: list[str], pw: str) 
     f.get_by_label("아이디").fill(username)
     f.get_by_label("표시 이름").fill(display)
     f.get_by_label("초기 비밀번호(12자 이상)").fill(pw)
+    # 역할 체크 상자는 화면 이름(사용자·모델러 …), 데이터 그룹 체크 상자는 그룹 이름(user·admin …)이다 —
+    # 역할과 같은 이름의 그룹에도 넣는다(manual_env 의 계정과 같은 소속).
+    want = set(roles) | {ROLE_KO[r] for r in roles}
     for cb in f.locator("label.check").all():
         name = cb.inner_text().strip()
         inp = cb.locator("input")
-        if (name in roles) != inp.is_checked():
+        if (name in want) != inp.is_checked():
             inp.click()
     return box
 
@@ -302,7 +310,10 @@ def ch_users(c: Ctx) -> None:
         f.get_by_role("button", name="추가").click()
         pg.wait_for_timeout(1200)
         s.shot(pg, "add-short-error", clip=box)
-        # 첫 계정
+        # 첫 계정 — 앞의 오류 안내가 남지 않게 대화상자를 다시 연다
+        pg.keyboard.press("Escape")
+        box = open_dialog(pg, "+ 로컬 계정 추가")
+        f = pg.locator(".dialog-backdrop .dialog form")
         _add_user(pg, "kim.user", "김사용", ["user"], password())
         s.shot(pg, "add-kim-filled", clip=box, marks=[(f.get_by_role("button", name="추가"), 1, "right")])
         f.get_by_role("button", name="추가").click()
@@ -324,8 +335,6 @@ def ch_users(c: Ctx) -> None:
     # 첫 로그인 — 새 계정
     with c.app("kim.user") as pg:
         s.shot(pg, "kim-first-login", marks=[(".user-menu-button", 1, "below")])
-        admin(pg, "users")
-        s.shot(pg, "kim-admin-denied")
     # 역할 바꾸기 — 로그인해 있는 사람의 세션이 끊긴다
     with c.app("lee.modeler") as lee, c.app() as pg:
         admin_users(pg)
@@ -362,16 +371,16 @@ def ch_users(c: Ctx) -> None:
         row.get_by_role("button", name="고치기").click()
         pg.wait_for_timeout(400)
         s.shot(pg, "contacts-open", clip=row)
-        row.locator("input[placeholder='메일 주소']").fill("park.admin@corp.local")
-        row.locator("input[placeholder^='휴대전화']").fill("010-1234-5678")
+        row.locator("label", has_text="메일 주소").locator("input").fill("park.admin@corp.local")
+        row.locator("label", has_text="휴대전화").locator("input").fill("010-1234-5678")
         s.shot(pg, "contacts-filled", clip=row, marks=[(row.get_by_role("button", name="저장"), 1, "right")])
         row.get_by_role("button", name="저장").click()
         pg.wait_for_timeout(1500)
         s.shot(pg, "contacts-saved", clip=_user_row(pg, "park.admin"))
         row = _user_row(pg, ADMIN)
         row.get_by_role("button", name="고치기").click()
-        row.locator("input[placeholder='메일 주소']").fill("ops@corp.local")
-        row.locator("input[placeholder^='휴대전화']").fill("010-2222-3333")
+        row.locator("label", has_text="메일 주소").locator("input").fill("ops@corp.local")
+        row.locator("label", has_text="휴대전화").locator("input").fill("010-2222-3333")
         row.get_by_role("button", name="저장").click()
         pg.wait_for_timeout(1200)
         admin(pg, "users")
@@ -381,38 +390,44 @@ def ch_users(c: Ctx) -> None:
 # ---------------------------------------------------------------- 8장 역할별 읽기 권한
 
 
-def _role_card(pg: Page, role: str) -> Locator:
-    return pg.locator("main .card", has=pg.locator(f"strong:text-is('{role}')")).first
+def _group_card(pg: Page, name: str) -> Locator:
+    """데이터 그룹 카드 — 머리의 ``<code>그룹 이름</code>`` 으로 찾는다."""
+    return pg.locator("main .card", has=pg.locator(f"code:text-is('{name}')")).first
+
+
+def _grant(card: Locator, types: tuple[str, ...], flag: str = "읽기") -> None:
+    for ty in types:
+        box = card.get_by_label(f"{ty} {flag}", exact=True)
+        if not box.is_checked():
+            box.click()
 
 
 def ch_perms(c: Ctx) -> None:
+    """8장 — 역할과 같은 이름의 그룹(bot_builder)을 만들고 jung.builder 를 넣은 뒤 타입 권한을 하나씩 준다."""
     s = c.s
     with c.app() as pg:
-        nav(pg, "관리")
-        sub(pg, "데이터 그룹")
-        pg.wait_for_timeout(1200)
-        s.shot(pg, "perms-page", full=True)
-        card = _role_card(pg, "bot_builder")
-        s.shot(
-            pg,
-            "perms-card",
-            clip=card,
-            marks=[(card.locator("strong"), 1), (card.locator("label.check").first, 2), (card.get_by_role("button", name="권한 저장"), 3, "right")],
-        )
+        admin(pg, "groups")
+        box = open_dialog(pg, "+ 그룹 추가")
+        f = box.locator("form")
+        s.shot(pg, "groups-add", clip=box)
+        f.get_by_label("그룹 이름(영문 소문자·숫자·_)").fill("bot_builder")
+        f.get_by_label("표시 이름").fill("bot_builder")
+        f.get_by_role("button", name="추가").click()
+        pg.wait_for_timeout(1500)
+        card = _group_card(pg, "bot_builder")
+        card.locator("summary").click()
+        card.locator("label", has_text="jung.builder").locator("input").check()
+        card.get_by_role("button", name="구성원 저장").click()
+        pg.wait_for_timeout(1500)
     with c.app("jung.builder") as pg:
         ask(pg, "위험등급이 3 이상인 시설은 몇 개야?")
         shot_turn(s, pg, "denied-answer")
     with c.app() as pg:
-        nav(pg, "관리")
-        sub(pg, "데이터 그룹")
-        pg.wait_for_timeout(1200)
-        card = _role_card(pg, "bot_builder")
-        card.locator("label.check", has_text="Facility").locator("input").click()
-        pg.wait_for_timeout(300)
-        s.shot(pg, "perms-checked", clip=card, marks=[(card.get_by_role("button", name="권한 저장"), 1, "right")])
+        admin(pg, "groups")
+        card = _group_card(pg, "bot_builder")
+        _grant(card, ("Facility",))
         card.get_by_role("button", name="권한 저장").click()
         pg.wait_for_timeout(1500)
-        s.shot(pg, "perms-saved", clip=_role_card(pg, "bot_builder"), marks=[(_role_card(pg, "bot_builder").locator(".ok-text"), 1)])
     with c.app("jung.builder") as pg:
         ask(pg, "위험등급이 3 이상인 시설은 몇 개야?")
         shot_turn(s, pg, "allowed-answer")
@@ -420,20 +435,29 @@ def ch_perms(c: Ctx) -> None:
         ask(pg, "강남지사가 소유한 시설 보여줘")
         shot_turn(s, pg, "link-denied-answer")
     with c.app() as pg:
-        nav(pg, "관리")
-        sub(pg, "데이터 그룹")
-        pg.wait_for_timeout(1200)
-        for role in ("bot_builder", "modeler"):
-            card = _role_card(pg, role)
-            for ty in ("Facility", "Organization", "Region"):
-                inp = card.locator("label.check", has_text=ty).locator("input")
-                if not inp.is_checked():
-                    inp.click()
-            card.get_by_role("button", name="권한 저장").click()
-            pg.wait_for_timeout(1200)
         admin(pg, "groups")
-        pg.wait_for_timeout(1200)
-        s.shot(pg, "perms-final", full=True)
+        card = _group_card(pg, "bot_builder")
+        _grant(card, ("Facility", "Organization", "Region"))
+        _grant(card, ("Facility", "Organization", "Region"), "편집")
+        card.get_by_role("button", name="권한 저장").click()
+        pg.wait_for_timeout(1500)
+        admin(pg, "groups")
+        s.shot(pg, "groups-page", full=True)
+        card = _group_card(pg, "bot_builder")
+        card.locator("summary").click()
+        pg.wait_for_timeout(300)
+        s.shot(
+            pg,
+            "groups-card",
+            clip=card,
+            marks=[
+                (card.locator("strong").first, 1),
+                (card.locator("summary"), 2),
+                (card.locator("table"), 3),
+                (card.get_by_text("연결할 수 있는 링크"), 4),
+                (card.get_by_role("button", name="권한 저장"), 5, "right"),
+            ],
+        )
     with c.app("jung.builder") as pg:
         ask(pg, "강남지사가 소유한 시설 보여줘")
         shot_turn(s, pg, "link-allowed-answer")
@@ -690,7 +714,11 @@ def ch_mapping(c: Ctx) -> None:
         s.shot(pg, "map-options", clip=f.locator(".grid-form").last, marks=[
             (mode, 1), (f.locator("label", has_text="일정").locator("input"), 2), (f.locator("label.check").first, 3),
         ])
+        # 대화상자가 800px 화면보다 길다 — 전체 모습은 화면을 잠깐 늘려 한 장에 담는다.
+        pg.set_viewport_size({"width": 1280, "height": 1250})
+        pg.wait_for_timeout(500)
         s.shot(pg, "map-filled", clip=add)
+        pg.set_viewport_size({"width": 1280, "height": 800})
         f.get_by_role("button", name="저장").click()
         pg.wait_for_timeout(2000)
         go(pg, "/sources")
@@ -812,8 +840,6 @@ def ch_graph(c: Ctx) -> None:
         pg.goto(BASE + "/readyz")
         pg.wait_for_timeout(600)
         s.shot(pg, "readyz-degraded")
-    with c.console() as pg:
-        s.shot(pg, "console-degraded", marks=[(pg.locator("dd.error-text"), 1), (pg.locator("tbody tr", has_text="neo4j"), 2)])
     t.shot("neo4j-start", wsl("docker compose start neo4j"), sh("docker compose start neo4j 2>&1"))
     wait_healthy("neo4j")
     time.sleep(10)
@@ -1263,7 +1289,8 @@ def ch_console(c: Ctx) -> None:
         pg.get_by_label("아이디").fill("")
         console_login(pg, "kim.user")
         s.shot(pg, "login-not-admin", marks=[(".error", None)])
-        pg.get_by_label("아이디").fill("")
+        pg.reload()  # 앞의 실패 안내를 지우고 입력만 보인다
+        pg.get_by_label("아이디").wait_for()
         pg.get_by_label("아이디").fill(ADMIN)
         pg.get_by_label("비밀번호").fill(password())
         s.shot(pg, "login-filled")
@@ -1310,7 +1337,7 @@ def ch_backup(c: Ctx) -> None:
     with c.console() as pg:
         status_ready(pg)
         pg.get_by_role("button", name="지금 백업").click()
-        pg.wait_for_timeout(1200)
+        pg.wait_for_timeout(250)  # 백업은 몇 초 만에 끝난다 — 도는 모습은 곧바로 찍는다
         s.shot(pg, "backup-running")
         wait_job(pg, 300)
         s.shot(pg, "backup-done", full=True)
@@ -1670,6 +1697,10 @@ def ch_audit(c: Ctx) -> None:
             box = pg.get_by_label("이벤트로 거르기")
             box.fill(ev)
             pg.wait_for_timeout(1800)
+            if os.environ.get("ONTOBOT_CAPTURE_WEB_ONLY") and not (table.count() and table.locator("tbody tr").count()):
+                # 웹 화면만 다시 찍을 때 업그레이드·롤백 같은 장을 건너뛰면 그 기록이 없다 — 있던 사진을 둔다.
+                print(f"    (기록 없음 — {ev} 사진 그대로)", flush=True)
+                continue
             s.shot(pg, f"filter-{ev.replace('.', '-')}", clip=table)
         pg.get_by_label("이벤트로 거르기").fill("")
         pg.wait_for_timeout(1500)
@@ -1943,7 +1974,6 @@ def ch_ontology(c: Ctx) -> None:
         pg.locator("tbody tr", has_text="게시됨").get_by_role("link", name="열기").click()
         pg.wait_for_timeout(2500)
         s.shot(pg, "published-top")
-        s.shot(pg, "published-full", full=True)
         # 버전 상세는 탭(요약·객체 타입·링크·Action·Function·비교·가져오기·내보내기·그래프)이다.
         for h, name in (("객체 타입", "객체타입"), ("링크", "링크타입"), ("Action", "Action")):
             tab(pg, h)

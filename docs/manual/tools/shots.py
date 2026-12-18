@@ -169,19 +169,24 @@ class Shooter:
             page.evaluate(_MARK_JS, items)
         path = self.dir / f"{name}.png"
         try:
+            if clip is not None:
+                cbox = clip.first.bounding_box()
+                assert cbox, f"{name}: 영역을 찾지 못했습니다"
+                cbox = {**cbox, "y": cbox["y"] + page.evaluate("window.scrollY")}
+            if region is not None or clip is not None or full:
+                # 문서 전체를 찍을 때 스크롤된 채면 위에 붙는 머리·메뉴(sticky)가 문서 중간에 찍힌다 — 맨 위로 돌린다.
+                page.evaluate("window.scrollTo(0, 0)")
             if region is not None:
                 page.screenshot(path=str(path), full_page=True, clip=region)  # type: ignore[arg-type]
             elif clip is not None:
-                box = clip.first.bounding_box()
-                assert box, f"{name}: 영역을 찾지 못했습니다"
                 page.screenshot(
                     path=str(path),
                     full_page=True,
                     clip={
-                        "x": max(0, box["x"] - pad),
-                        "y": max(0, box["y"] + page.evaluate("window.scrollY") - pad),
-                        "width": box["width"] + 2 * pad,
-                        "height": box["height"] + 2 * pad,
+                        "x": max(0, cbox["x"] - pad),
+                        "y": max(0, cbox["y"] - pad),
+                        "width": cbox["width"] + 2 * pad,
+                        "height": cbox["height"] + 2 * pad,
                     },
                 )
             elif full:
