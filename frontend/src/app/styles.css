@@ -156,6 +156,8 @@ tbody tr:nth-child(even) td { background: var(--row-alt); }
 tbody tr:hover td { background: var(--row-hover); }
 table tbody tr.selected-row td { background: var(--accent-bg); }
 td.actions { white-space: nowrap; text-align: right; }
+/* 접속 시험 결과(서버 버전·오류 문장)는 길다 — 줄을 바꿔야 이름·시크릿 참조 칸이 한 글자 폭으로 눌리지 않는다. */
+td.actions .test-result { display: block; white-space: normal; max-width: 20rem; margin: 0 0 0.25rem auto; text-align: left; overflow-wrap: anywhere; }
 button { font: inherit; padding: var(--sp-1) var(--sp-3); border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 button.link { background: none; border: none; color: var(--accent); padding: 0 0.3rem; }

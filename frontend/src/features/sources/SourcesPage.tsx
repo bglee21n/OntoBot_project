@@ -105,9 +105,11 @@ function SourceTable({ sources }: { sources: SourceOut[] }) {
               </td>
               <td className="actions">
                 {r && !(r instanceof Error) && (
-                  <span className={r.ok ? "ok-text" : "error-text"}>{r.ok ? `${t.testOk} · ${r.server}` : r.error}</span>
+                  <span className={`test-result ${r.ok ? "ok-text" : "error-text"}`}>
+                    {r.ok ? `${t.testOk} · ${r.server}` : r.error}
+                  </span>
                 )}
-                {r instanceof Error && <span className="error-text">{r.message}</span>}{" "}
+                {r instanceof Error && <span className="test-result error-text">{r.message}</span>}{" "}
                 <button type="button" className="secondary" onClick={() => test.mutate(s.id)}>
                   {t.test}
                 </button>

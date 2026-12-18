@@ -322,7 +322,7 @@ wsl -d ontobot -u root -- bash -c "cd /opt/ontobot && docker compose exec ollama
 | --- | --- | --- |
 | `100% GPU` | 정상 | — |
 | `100% CPU` | GPU 를 못 봄 | 39.6 의 `nvidia-smi` 확인, `COMPOSE_FILE` 에 `compose.gpu.yaml` 이 있는지(30장) |
-| CPU/GPU 나뉨 | GPU 메모리가 모자라 일부만 올림 | 같은 GPU 를 쓰는 다른 프로그램 확인. 더 큰 모델로 바꾼 뒤라면 재측정(ADR-0004) |
+| CPU/GPU 나뉨 | GPU 메모리가 모자라 일부만 올림 | 같은 GPU 를 쓰는 다른 프로그램 확인. 모델은 **올릴 때** 자리를 정하므로, 다른 프로그램이 GPU 를 비운 뒤에도 그대로면 `docker compose exec ollama ollama stop <모델>` 로 내렸다가 다음 질문에 다시 올라오게 함(촬영 PC 에서 `96%/4% CPU/GPU` → `100% GPU` 로 돌아옴). 더 큰 모델로 바꾼 뒤라면 재측정(ADR-0004) |
 
 ## 39.8 앱 상태 — `/healthz` 와 `/readyz`
 

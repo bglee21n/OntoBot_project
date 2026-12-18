@@ -46,7 +46,7 @@
 | 칸 | 뜻 |
 | --- | --- |
 | 서비스 | api·migrate·neo4j·ollama·postgres·worker |
-| 상태 | `Up 6 minutes (healthy)` 처럼 Docker 가 알려 주는 상태 |
+| 상태 | `Up 3 minutes (healthy)` 처럼 Docker 가 알려 주는 상태 |
 | 건강 | 건강 확인 결과(`healthy`). 건강 확인이 없는 것(migrate·worker)은 `—` |
 
 정상인 모습:
@@ -75,7 +75,7 @@
 | --- | --- | --- | --- |
 | GPU | **사용** | Docker 에 NVIDIA 런타임이 있음 | — |
 | GPU | **없음(CPU — 느림)** | GPU 를 쓰지 못함 | 드라이버·WSL GPU 지원 확인, 개발팀 |
-| 디스크 여유 | `920.7 GB` | 설치 폴더 디스크의 남은 크기 | 2.6 의 기준 |
+| 디스크 여유 | `916.1 GB` | 설치 폴더 디스크의 남은 크기 | 2.6 의 기준 |
 
 GPU 가 실제로 일하는지는 명령으로 확인할 수 있습니다(29장).
 
