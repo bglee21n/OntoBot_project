@@ -5,6 +5,8 @@ type S = components["schemas"];
 
 export type Me = S["Me"];
 export type Providers = S["Providers"];
+export type PasswordChange = S["PasswordChange"];
+export type PasswordIn = S["PasswordIn"];
 export type VersionSummary = S["VersionSummary"];
 export type VersionDetail = S["VersionDetail"];
 export type ObjectTypeOut = S["ObjectTypeOut"];

@@ -17,6 +17,18 @@ export const ko = {
     menu: "메뉴",
     groups: { work: "업무", build: "모델링", operate: "운영" },
   },
+  password: {
+    change: "비밀번호 변경",
+    resetTitle: (name: string) => `${name} 비밀번호 변경`,
+    resetNote: "저장하면 이 사용자는 모든 기기에서 로그아웃됩니다. 새 비밀번호는 본인에게 안전한 방법으로 알려 주세요.",
+    ownNote: "저장하면 지금 이 브라우저만 로그인이 유지되고 다른 기기에서는 로그아웃됩니다.",
+    current: "현재 비밀번호",
+    next: "새 비밀번호(12자 이상)",
+    again: "새 비밀번호 확인",
+    mismatch: "새 비밀번호와 확인이 다릅니다.",
+    submit: "변경",
+    changed: "비밀번호를 바꿨습니다.",
+  },
   // 역할 이름(사용자 매뉴얼 29장과 같게)
   roles: {
     user: "사용자",

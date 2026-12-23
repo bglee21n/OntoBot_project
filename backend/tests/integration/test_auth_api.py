@@ -135,3 +135,51 @@ async def test_session_token_is_not_stored_in_plaintext(client, make_user: MakeU
         )
     assert token not in hashes
     assert all(len(h) == 64 for h in hashes)
+
+
+async def test_change_own_password_keeps_only_this_session(client, make_user: MakeUser) -> None:
+    username, password, uid = await make_user("user")
+    await login(client, username, password)
+    old_token = client.cookies.get("ontobot_session")
+    await login(client, username, password)
+    token = client.cookies.get("ontobot_session")
+    assert old_token and token and old_token != token
+    assert (await client.get("/api/v1/auth/me")).json()["can_change_password"] is True
+
+    url = "/api/v1/auth/password"
+    since = await _last_audit_id()
+    new = "changed-" + password
+    same = await client.put(url, json={"current_password": password, "new_password": password})
+    assert (same.status_code, same.json()["code"]) == (400, "same_password")
+    weak = await client.put(url, json={"current_password": password, "new_password": "short"})
+    assert (weak.status_code, weak.json()["code"]) == (400, "weak_password")
+    res = await client.put(url, json={"current_password": password, "new_password": new})
+    assert res.status_code == 204
+    assert (await client.get("/api/v1/auth/me")).status_code == 200
+    assert await _audit_events(uid, since) == ["security.user_password_changed"]
+
+    client.cookies.clear()
+    client.cookies.set("ontobot_session", old_token)
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+    client.cookies.clear()
+    assert (await login(client, username, password)).status_code == 401
+    assert (await login(client, username, new)).status_code == 200
+
+
+async def test_change_password_guessing_is_locked_and_audited(client, make_user: MakeUser) -> None:
+    username, password, uid = await make_user("user")
+    await login(client, username, password)
+    since = await _last_audit_id()
+    url = "/api/v1/auth/password"
+    body = {"current_password": "not-the-password", "new_password": "changed-" + password}
+    for _ in range(5):
+        res = await client.put(url, json=body)
+        assert (res.status_code, res.json()["code"]) == (400, "wrong_password")
+    locked = await client.put(url, json={**body, "current_password": password})
+    assert (locked.status_code, locked.json()["code"]) == (429, "login_locked")
+    assert await _audit_events(uid, since) == ["auth.login_failed"] * 5
+
+
+async def test_change_password_requires_login(client) -> None:
+    body = {"current_password": "x", "new_password": "y" * 12}
+    assert (await client.put("/api/v1/auth/password", json=body)).status_code == 401

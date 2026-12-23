@@ -9,6 +9,7 @@ import type {
   ExplorerLimitsIn,
   ExplorerLimitsOut,
   GroupOut,
+  PasswordIn,
   RoleOut,
   SystemOut,
   TargetOut,
@@ -19,6 +20,7 @@ import type {
 } from "../../api/types";
 import { useMe } from "../../app/auth";
 import { ErrorBox } from "../../components/ErrorBox";
+import { PasswordDialog } from "../../components/PasswordDialog";
 import { confirmDialog } from "../../components/feedback";
 import { ko } from "../../i18n/ko";
 import { TraceDetail } from "../traces/TracesPage";
@@ -361,6 +363,7 @@ const roleName = (r: string) => (ko.roles as Record<string, string>)[r] ?? r;
 function UserRow({ u, allRoles, self }: { u: UserOut; allRoles: RoleOut[]; self: boolean }) {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<string[]>(u.roles);
+  const [changingPassword, setChangingPassword] = useState(false);
   const patch = useMutation({
     mutationFn: (body: UserPatch) => api.patch<UserOut>(`/admin/users/${u.id}`, body),
     onSuccess: (next) => {
@@ -417,6 +420,20 @@ function UserRow({ u, allRoles, self }: { u: UserOut; allRoles: RoleOut[]; self:
           >
             {u.status === "active" ? t.disable : t.enable}
           </button>
+        )}{" "}
+        {/* 자기 비밀번호는 현재 비밀번호를 확인하는 사용자 메뉴에서 바꾼다. SSO·서비스 계정에는 비밀번호가 없다. */}
+        {!self && u.auth === "local" && (
+          <button type="button" className="link" onClick={() => setChangingPassword(true)}>
+            {ko.password.change}
+          </button>
+        )}
+        {changingPassword && (
+          <PasswordDialog
+            title={ko.password.resetTitle(u.display_name)}
+            note={ko.password.resetNote}
+            save={(password) => api.put<void>(`/admin/users/${u.id}/password`, { password } satisfies PasswordIn)}
+            onClose={() => setChangingPassword(false)}
+          />
         )}
       </td>
       <td>
