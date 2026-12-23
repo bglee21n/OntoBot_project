@@ -24,6 +24,7 @@ GROUP_MEMBERS_CHANGED = "security.group_members_changed"
 USER_CREATED = "security.user_created"
 USER_STATUS_CHANGED = "security.user_status_changed"
 USER_CONTACTS_CHANGED = "security.user_contacts_changed"
+USER_PASSWORD_CHANGED = "security.user_password_changed"  # noqa: S105 (이벤트 이름)
 AUDIT_VIEWED = "security.audit_viewed"
 TRACE_VIEWED = "security.trace_viewed"
 RETENTION_PURGED = "ops.retention_purged"

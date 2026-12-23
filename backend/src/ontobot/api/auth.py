@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 from ontobot.api.deps import Db, SettingsDep, User
 from ontobot.api.errors import ProblemError
 from ontobot.config import Settings
-from ontobot.security import audit, oidc
+from ontobot.db.models.security import AppUser
+from ontobot.security import admin, audit, oidc
 from ontobot.security.auth import (
     IssuedSession,
     authenticate_local,
@@ -41,6 +42,21 @@ class Me(BaseModel):
     id: int
     display_name: str
     roles: list[str]
+    # 로컬 계정이고 로컬 로그인이 켜져 있을 때만 — 화면이 비밀번호 변경 메뉴를 그릴지 정한다.
+    can_change_password: bool
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+def _login_locked() -> ProblemError:
+    return ProblemError(
+        429,
+        "로그인 실패가 이어져 잠시 막았습니다. 5분 뒤 다시 시도하세요",
+        code="login_locked",
+    )
 
 
 def set_session_cookie(response: Response, settings: Settings, issued: IssuedSession) -> None:
@@ -71,11 +87,7 @@ async def local_login(
             payload={"username": body.username, "reason": "locked"},
         )
         await db.commit()
-        raise ProblemError(
-            429,
-            "로그인 실패가 이어져 잠시 막았습니다. 5분 뒤 다시 시도하세요",
-            code="login_locked",
-        )
+        raise _login_locked()
     user = await authenticate_local(db, body.username, body.password)
     if user is None:
         login_throttle.failed(body.username, client)
@@ -92,7 +104,10 @@ async def local_login(
     audit.record(db, audit.LOGIN, actor_id=user.id, payload={"method": "local"})
     set_session_cookie(response, settings, issued)
     return Me(
-        id=user.id, display_name=user.display_name, roles=sorted(await role_names(db, user.id))
+        id=user.id,
+        display_name=user.display_name,
+        roles=sorted(await role_names(db, user.id)),
+        can_change_password=True,
     )
 
 
@@ -107,8 +122,48 @@ async def logout(request: Request, response: Response, db: Db, settings: Setting
 
 
 @router.get("/me", response_model=Me)
-async def me(user: User) -> Me:
-    return Me(id=user.id, display_name=user.display_name, roles=sorted(user.roles))
+async def me(user: User, db: Db, settings: SettingsDep) -> Me:
+    account = await db.get_one(AppUser, user.id)
+    return Me(
+        id=user.id,
+        display_name=user.display_name,
+        roles=sorted(user.roles),
+        can_change_password=settings.local_auth_enabled and admin.is_local(account),
+    )
+
+
+@router.put("/password", status_code=204)
+async def change_password(
+    body: PasswordChange, request: Request, user: User, db: Db, settings: SettingsDep
+) -> None:
+    """본인 비밀번호 변경. 지금 세션만 남기고 다른 기기의 세션은 끊는다."""
+    if not settings.local_auth_enabled:
+        raise ProblemError(404, "로컬 로그인이 꺼져 있습니다", code="local_auth_disabled")
+    username = (await db.get_one(AppUser, user.id)).username or ""
+    client = request.client.host if request.client else "?"
+    # 열린 세션으로 비밀번호를 맞혀 보지 못하게 로그인과 같은 셈을 쓴다.
+    if login_throttle.locked(username, client):
+        raise _login_locked()
+    try:
+        await admin.change_own_password(
+            db,
+            user_id=user.id,
+            current=body.current_password,
+            new=body.new_password,
+            keep_token=request.cookies.get(settings.session_cookie_name),
+        )
+    except admin.AdminError as e:
+        if e.code == "wrong_password":
+            login_throttle.failed(username, client)
+            audit.record(
+                db,
+                audit.LOGIN_FAILED,
+                actor_id=user.id,
+                payload={"username": username, "reason": "password_change"},
+            )
+            await db.commit()  # 실패 기록은 응답 오류와 무관하게 남긴다
+        raise ProblemError(e.status, str(e), code=e.code) from e
+    login_throttle.clear(username)
 
 
 @router.get("/providers", response_model=Providers)

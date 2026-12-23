@@ -7,6 +7,8 @@
   사라지면 관리 화면에 들어올 사람이 없다 — 그때는 CLI(``security.cli``)로만 되살릴 수 있다.
 - 계정 정지·역할 변경은 그 사용자의 세션을 폐기한다. 역할은 요청마다 다시 읽지만, 정지된 계정이
   열어 둔 세션이 남아 있으면 안 된다.
+- 비밀번호를 바꾸면 그 사용자의 다른 세션을 폐기한다. 관리자도 **자기** 비밀번호는 현재 비밀번호를
+  확인하는 본인 변경으로만 바꾼다(열어 둔 관리자 화면으로 계정을 빼앗지 못하게).
 - 감사 로그 조회도 감사 대상이다(TRD 9.3).
 - 데이터 권한은 **그룹**이 준다(Phase 14). 그룹 권한·구성원을 바꿔도 세션은 그대로다 — 권한은
   요청마다 다시 읽는다. SSO 가 관리하는 소속(``external_id`` 가 있는 그룹)은 로그인 때 클레임으로
@@ -41,7 +43,7 @@ from ontobot.ontology import registry
 from ontobot.ontology.models import IDENT_MEMBER_RE, IDENT_TYPE_RE
 from ontobot.query.validator import check_scopes
 from ontobot.security import audit
-from ontobot.security.auth import hash_password, revoke_user_sessions
+from ontobot.security.auth import hash_password, revoke_user_sessions, verify_password
 from ontobot.security.pii import mask_contact
 from ontobot.security.rbac import KNOWN_ROLES, ROLE_ADMIN
 
@@ -234,6 +236,73 @@ async def update_user(
         await revoke_user_sessions(db, user_id)
     await db.flush()
     return await _view(db, user)
+
+
+def is_local(user: AppUser) -> bool:
+    """비밀번호로 로그인하는 계정인지 — SSO·서비스 계정에는 비밀번호가 없다."""
+    return user.kind == "person" and user.oidc_sub is None
+
+
+async def _set_password(
+    db: AsyncSession,
+    user: AppUser,
+    password: str,
+    *,
+    actor_id: int,
+    via: str,
+    keep_token: str | None = None,
+) -> None:
+    try:
+        user.password_hash = hash_password(password)
+    except ValueError as e:
+        raise AdminError(str(e), code="weak_password") from e
+    await revoke_user_sessions(db, user.id, keep_token=keep_token)
+    audit.record(
+        db,
+        audit.USER_PASSWORD_CHANGED,
+        actor_id=actor_id,
+        target=f"app_user:{user.id}",
+        payload={"via": via},
+    )
+    await db.flush()
+
+
+async def _local_user(db: AsyncSession, user_id: int) -> AppUser:
+    user = await db.get(AppUser, user_id)
+    if user is None:
+        raise AdminError("사용자를 찾을 수 없습니다", code="user_not_found", status=404)
+    if not is_local(user):
+        raise AdminError(
+            "로컬 계정만 비밀번호를 바꿀 수 있습니다", code="not_local_account", status=409
+        )
+    return user
+
+
+async def reset_password(
+    db: AsyncSession, *, actor_id: int, user_id: int, password: str
+) -> str | None:
+    """관리자가 다른 사용자의 비밀번호를 새로 정한다. 그 계정의 아이디를 돌려준다."""
+    if user_id == actor_id:
+        raise AdminError(
+            "자기 비밀번호는 사용자 메뉴의 비밀번호 변경에서 바꾸세요",
+            code="use_own_password_change",
+            status=409,
+        )
+    user = await _local_user(db, user_id)
+    await _set_password(db, user, password, actor_id=actor_id, via="admin")
+    return user.username
+
+
+async def change_own_password(
+    db: AsyncSession, *, user_id: int, current: str, new: str, keep_token: str | None
+) -> None:
+    """본인이 현재 비밀번호를 확인하고 바꾼다. 지금 세션만 남긴다."""
+    user = await _local_user(db, user_id)
+    if user.password_hash is None or not verify_password(user.password_hash, current):
+        raise AdminError("현재 비밀번호가 올바르지 않습니다", code="wrong_password")
+    if new == current:
+        raise AdminError("새 비밀번호가 현재 비밀번호와 같습니다", code="same_password")
+    await _set_password(db, user, new, actor_id=user_id, via="self", keep_token=keep_token)
 
 
 @dataclass(frozen=True)

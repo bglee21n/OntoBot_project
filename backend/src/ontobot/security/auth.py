@@ -79,7 +79,11 @@ class LoginThrottle:
 
     def succeeded(self, username: str, client: str) -> None:
         # 주소 기준은 지우지 않는다 — 맞히는 사람이 제 계정으로 한 번 로그인해 셈을 비우지 못하게.
-        self._failures.pop(self._keys(username, client)[0], None)
+        self.clear(username)
+
+    def clear(self, username: str) -> None:
+        """그 아이디의 셈만 지운다(로그인 성공, 관리자의 비밀번호 재설정)."""
+        self._failures.pop(self._keys(username, "")[0], None)
 
     def reset(self) -> None:
         self._failures.clear()
@@ -92,12 +96,17 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def verify_password(stored: str, password: str) -> bool:
+    try:
+        return _hasher.verify(stored, password)
+    except (VerificationError, InvalidHashError):
+        return False
+
+
 async def authenticate_local(db: AsyncSession, username: str, password: str) -> AppUser | None:
     user = await db.scalar(select(AppUser).where(AppUser.username == username))
     stored = user.password_hash if user and user.password_hash else _DUMMY_HASH
-    try:
-        _hasher.verify(stored, password)
-    except (VerificationError, InvalidHashError):
+    if not verify_password(stored, password):
         return None
     if user is None or user.password_hash is None or user.status != "active":
         return None
@@ -148,12 +157,17 @@ async def revoke_session(db: AsyncSession, token: str) -> int | None:
     return result.scalar_one_or_none()
 
 
-async def revoke_user_sessions(db: AsyncSession, user_id: int) -> int:
-    """사용자의 살아 있는 세션을 모두 폐기한다(계정 정지·역할 회수가 즉시 효력을 갖게)."""
-    result = await db.execute(
-        update(UserSession)
-        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(UTC))
-        .returning(UserSession.id)
+async def revoke_user_sessions(
+    db: AsyncSession, user_id: int, *, keep_token: str | None = None
+) -> int:
+    """사용자의 살아 있는 세션을 모두 폐기한다(계정 정지·역할 회수가 즉시 효력을 갖게).
+
+    ``keep_token`` 은 남길 세션 하나 — 본인이 비밀번호를 바꿀 때 지금 쓰는 브라우저다.
+    """
+    query = update(UserSession).where(
+        UserSession.user_id == user_id, UserSession.revoked_at.is_(None)
     )
+    if keep_token is not None:
+        query = query.where(UserSession.token_hash != _token_hash(keep_token))
+    result = await db.execute(query.values(revoked_at=datetime.now(UTC)).returning(UserSession.id))
     return len(result.all())

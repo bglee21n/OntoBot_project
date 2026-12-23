@@ -22,6 +22,7 @@ from ontobot.evaluation import targets
 from ontobot.explorer import limits as explorer_limits
 from ontobot.ontology import registry
 from ontobot.security import admin, api_keys, audit, audit_chain
+from ontobot.security.auth import login_throttle
 from ontobot.security.rbac import ROLE_ADMIN
 from ontobot.tracing import views as trace_views
 
@@ -68,6 +69,10 @@ class UserCreate(BaseModel):
 class UserPatch(BaseModel):
     status: Literal["active", "disabled"] | None = None
     roles: list[str] | None = None
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
 
 
 class RoleOut(BaseModel):
@@ -214,6 +219,17 @@ async def set_contacts(user_id: int, body: ContactsIn, db: Db, me: Admin) -> Use
             )
         )
     )
+
+
+@router.put("/admin/users/{user_id}/password", status_code=204)
+async def reset_password(user_id: int, body: PasswordIn, db: Db, me: Admin) -> None:
+    """로컬 계정의 비밀번호를 새로 정한다. 그 사용자의 로그인 세션은 모두 끊긴다."""
+    username = await _call(
+        admin.reset_password(db, actor_id=me.id, user_id=user_id, password=body.password)
+    )
+    if username:
+        # 옛 비밀번호로 틀려 잠긴 사용자가 새 비밀번호로 바로 들어오게 한다.
+        login_throttle.clear(username)
 
 
 class TypeOut(BaseModel):

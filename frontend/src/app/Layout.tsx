@@ -1,6 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
+import { api } from "../api/client";
+import type { PasswordChange } from "../api/types";
+import { PasswordDialog } from "../components/PasswordDialog";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useNotifications } from "../features/actions/ActionsPage";
 import { useEngagements } from "../features/adoption/AdoptionPage";
@@ -93,11 +96,12 @@ export function Layout() {
   );
 }
 
-/** 이름을 누르면 역할·테마·로그아웃이 나온다. 바깥을 누르거나 Esc 로 닫는다. */
+/** 이름을 누르면 역할·테마·비밀번호 변경·로그아웃이 나온다. 바깥을 누르거나 Esc 로 닫는다. */
 function UserMenu() {
   const me = useMe();
   const logout = useLogout();
   const [open, setOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -133,10 +137,37 @@ function UserMenu() {
           </div>
           <hr />
           <ThemeToggle />
+          {me.data.can_change_password && (
+            <button
+              type="button"
+              className="link"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                setChanging(true);
+              }}
+            >
+              {ko.password.change}
+            </button>
+          )}
           <button type="button" className="link" role="menuitem" onClick={() => logout.mutate()}>
             {ko.nav.logout}
           </button>
         </div>
+      )}
+      {changing && (
+        <PasswordDialog
+          title={ko.password.change}
+          note={ko.password.ownNote}
+          askCurrent
+          save={(next, current) =>
+            api.put<void>("/auth/password", {
+              current_password: current,
+              new_password: next,
+            } satisfies PasswordChange)
+          }
+          onClose={() => setChanging(false)}
+        />
       )}
     </div>
   );

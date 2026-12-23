@@ -55,12 +55,13 @@
 | 묶음 | 이벤트 | 언제 남나 | 대상 칸 |
 | --- | --- | --- | --- |
 | 로그인 | `auth.login` | 로그인 성공 | — |
-| | `auth.login_failed` | 로그인 실패(틀린 비밀번호·없는 아이디·정지 계정 모두). 다섯 번 틀려 막힌 뒤의 시도는 `reason: locked` | — |
+| | `auth.login_failed` | 로그인 실패(틀린 비밀번호·없는 아이디·정지 계정 모두). 다섯 번 틀려 막힌 뒤의 시도는 `reason: locked`, 비밀번호 변경 때 현재 비밀번호가 틀리면 `reason: password_change` | — |
 | | `auth.logout` | 로그아웃 | — |
 | 계정·권한 | `security.user_created` | 계정 만들기(화면 `via:admin`, 명령 `via:cli`) | `app_user:N` |
 | | `security.role_changed` | 역할 변경 | `app_user:N` |
 | | `security.user_status_changed` | 정지·다시 사용 | `app_user:N` |
 | | `security.user_contacts_changed` | 알림 연락처 변경 | `app_user:N` |
+| | `security.user_password_changed` | 비밀번호 변경(관리자 `via:admin`, 본인 `via:self`). 비밀번호는 남지 않음 | `app_user:N` |
 | | `security.permission_changed` | 데이터 그룹의 타입·링크 권한 변경 | `group:이름` |
 | | `security.group_changed` | 데이터 그룹 추가·삭제 | `group:이름` |
 | | `security.group_members_changed` | 그룹 구성원 변경 | `group:이름` |

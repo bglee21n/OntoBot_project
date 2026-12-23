@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sqlalchemy import select, text
 
-from ontobot.db.models.security import AuditLog
+from ontobot.db.models.security import AppUser, AuditLog
 from ontobot.db.session import session_scope
 from ontobot.security import admin, audit, audit_chain, rbac
 from tests.integration.conftest import MakeUser, login
@@ -93,6 +93,55 @@ async def test_disable_and_role_change_revoke_sessions(client, other, make_user:
         ("security.role_changed", {"before": ["user"], "after": ["modeler", "user"]}),
         ("security.user_status_changed", {"before": "active", "after": "disabled"}),
     ]
+
+
+async def test_reset_password_revokes_sessions_and_unlocks(
+    client, other, make_user: MakeUser
+) -> None:
+    await _admin(client, make_user)
+    username, password, uid = await make_user("user")
+    assert (await login(other, username, password)).status_code == 200
+    for _ in range(5):
+        await login(client, username, "not-the-password")
+    # 실패한 로그인은 관리자 세션을 건드리지 않는다.
+    url = f"/api/v1/admin/users/{uid}/password"
+    weak = await client.put(url, json={"password": "short"})
+    assert (weak.status_code, weak.json()["code"]) == (400, "weak_password")
+    assert (await other.get("/api/v1/auth/me")).status_code == 200  # 실패하면 세션도 그대로
+
+    new = "new-" + uuid.uuid4().hex
+    assert (await client.put(url, json={"password": new})).status_code == 204
+    assert (await other.get("/api/v1/auth/me")).status_code == 401
+    assert (await login(other, username, new)).status_code == 200  # 잠금도 풀렸다
+    assert (await login(other, username, password)).status_code == 401
+    assert await _events(f"app_user:{uid}") == [
+        ("security.user_password_changed", {"via": "admin"})
+    ]
+
+
+async def test_reset_password_refuses_self_and_accounts_without_password(
+    client, other, make_user: MakeUser
+) -> None:
+    me = await _admin(client, make_user)
+    body = {"password": "new-" + uuid.uuid4().hex}
+    r = await client.put(f"/api/v1/admin/users/{me}/password", json=body)
+    assert (r.status_code, r.json()["code"]) == (409, "use_own_password_change")
+    tag = uuid.uuid4().hex[:8]
+    async with session_scope() as db:
+        sso = AppUser(oidc_sub=f"sub-{tag}", display_name="SSO")
+        svc = AppUser(username=f"svc-{tag}", display_name="연동", kind="service")
+        db.add_all([sso, svc])
+        await db.commit()
+        ids = [sso.id, svc.id]
+    for uid in ids:
+        r = await client.put(f"/api/v1/admin/users/{uid}/password", json=body)
+        assert (r.status_code, r.json()["code"]) == (409, "not_local_account")
+    assert (await client.put("/api/v1/admin/users/0/password", json=body)).status_code == 404
+
+    username, password, uid = await make_user("modeler")
+    await login(other, username, password)
+    r = await other.put(f"/api/v1/admin/users/{uid}/password", json=body)
+    assert r.status_code == 403
 
 
 async def test_admin_cannot_lock_themself_out(client, make_user: MakeUser) -> None:
