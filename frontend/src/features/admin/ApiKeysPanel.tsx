@@ -81,7 +81,7 @@ export function ApiKeysPanel() {
                     {state}
                     {k.expires_at && !k.revoked_at && <div className="muted">{t.until(formatDate(k.expires_at))}</div>}
                   </td>
-                  <td>{k.last_used_at ? formatDateTime(k.last_used_at) : "—"}</td>
+                  <td className="nowrap">{k.last_used_at ? formatDateTime(k.last_used_at) : "—"}</td>
                   <td>
                     {!k.revoked_at && (
                       <RowMenu

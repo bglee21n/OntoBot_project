@@ -63,7 +63,7 @@ export function AdoptionPage() {
                 <td>{e.name}</td>
                 <td className="muted">{e.description ?? "—"}</td>
                 <td>{t.roles[e.my_role]}</td>
-                <td>{formatDateTime(e.created_at)}</td>
+                <td className="nowrap">{formatDateTime(e.created_at)}</td>
                 <td className="actions">
                   <Link to={`/adoption/${e.id}`}>{t.open}</Link>
                 </td>

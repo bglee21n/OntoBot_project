@@ -159,7 +159,7 @@ export function JobTable({ jobs, kindLabel, onOpen }: { jobs: OpsJob[]; kindLabe
       <tbody>
         {pagedRows.map((j) => (
           <tr key={j.id}>
-            <td>{when(j.started_at)}</td>
+            <td className="nowrap">{when(j.started_at)}</td>
             <td>{kindLabel(j)}</td>
             <td>
               <JobBadge status={j.status} />

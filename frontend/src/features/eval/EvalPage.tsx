@@ -109,7 +109,7 @@ export function EvalPage() {
                     {pagedRows.map((r) => (
                       <tr key={r.id} className={r.id === runId ? "row-link selected-row" : "row-link"} onClick={rowLink(`/eval/${setId}/runs/${r.id}`)}>
                         <td className="num">{r.id}</td>
-                        <td>{formatDateTime(r.started_at)}</td>
+                        <td className="nowrap">{formatDateTime(r.started_at)}</td>
                         <td>{modelOf(r)}</td>
                         <td>
                           <span className={`badge ${r.status}`}>{t.runStatus[r.status]}</span>{" "}

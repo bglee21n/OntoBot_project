@@ -101,7 +101,7 @@ export function FeedbackPanel({ set }: { set: GoldenSetDetail }) {
                   {isAdmin && fb.trace_id != null && <Link to={`/traces/${fb.trace_id}`}>{f.trace}</Link>}
                 </td>
                 <td>{fb.comment ?? "—"}</td>
-                <td>{formatDateTime(fb.created_at)}</td>
+                <td className="nowrap">{formatDateTime(fb.created_at)}</td>
                 <td className="actions">
                   <button type="button" onClick={() => start(fb)}>
                     {f.promote}

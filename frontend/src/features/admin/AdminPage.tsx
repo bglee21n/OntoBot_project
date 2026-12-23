@@ -266,6 +266,7 @@ function TargetsCard() {
       </div>
       <p className="muted">{tt.hint}</p>
       {save.isError && <ErrorBox error={save.error} />}
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>
@@ -306,6 +307,7 @@ function TargetsCard() {
           ))}
         </tbody>
       </table>
+      </div>
     </form>
   );
 }
@@ -334,6 +336,7 @@ function UsersPanel() {
         }
       />
       {users.isError && <ErrorBox error={users.error} />}
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>
@@ -352,6 +355,7 @@ function UsersPanel() {
           ))}
         </tbody>
       </table>
+      </div>
       <Pager pager={pager} />
     </>
   );
@@ -379,7 +383,7 @@ function UserRow({ u, allRoles, self }: { u: UserOut; allRoles: RoleOut[]; self:
       <td>
         <code>{u.username ?? "—"}</code>
       </td>
-      <td>{u.display_name}</td>
+      <td className="col-name">{u.display_name}</td>
       <td>{u.auth}</td>
       <td>
         <div className="row">
@@ -627,6 +631,7 @@ function AuditPanel() {
         <input value={event} onChange={(e) => setEvent(e.target.value.trim())} placeholder="auth.login" />
       </label>
       {logs.isError && <ErrorBox error={logs.error} />}
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>
@@ -640,19 +645,20 @@ function AuditPanel() {
         <tbody>
           {pagedRows.map((r) => (
             <tr key={r.id}>
-              <td>{formatDateTime(r.ts)}</td>
+              <td className="nowrap">{formatDateTime(r.ts)}</td>
               <td>
                 <code>{r.event}</code>
               </td>
               <td>{r.actor_id ?? "—"}</td>
               <td>{r.target ?? "—"}</td>
-              <td>
+              <td className="wrap-any">
                 <code>{JSON.stringify(r.payload)}</code>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
       <Pager
         pager={pager}
         more={{ has: logs.hasNextPage, loading: logs.isFetchingNextPage, load: () => void logs.fetchNextPage() }}

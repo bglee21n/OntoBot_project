@@ -209,7 +209,7 @@ function MappingCard({ m, sources }: { m: MappingOut; sources: SourceOut[] }) {
         <tbody>
           {(runs.data ?? []).map((r) => (
             <tr key={r.id}>
-              <td>{formatDateTime(r.started_at)}</td>
+              <td className="nowrap">{formatDateTime(r.started_at)}</td>
               <td>
                 <span className={`badge ${r.status}`}>{t.status[r.status] ?? r.status}</span>
               </td>
