@@ -109,7 +109,8 @@
     color-scheme: dark;
   }
 }
-body { margin: 0; background: var(--bg); color: var(--fg); }
+/* 줄바꿈 — 한글은 띄어쓰기에서만 바꾼다(기본값은 글자 단위라 낱말이 끊긴다). 칸보다 긴 낱말만 예외로 자른다. */
+body { margin: 0; background: var(--bg); color: var(--fg); word-break: keep-all; overflow-wrap: break-word; }
 a { color: var(--accent); }
 input, select, textarea { background: var(--card); color: var(--fg); }
 /* 그래프(React Flow) — colorMode 가 dark 일 때 기본 회색 대신 화면 토큰을 쓴다 */
@@ -262,7 +263,8 @@ textarea.plain { font-family: inherit; }
 /* 평가 */
 .eval { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1rem; align-items: start; }
 tr.selected-row td { background: var(--accent-bg); }
-@media (max-width: 900px) { .eval { grid-template-columns: 1fr; } }
+.eval > * { min-width: 0; }
+@media (max-width: 900px) { .eval { grid-template-columns: minmax(0, 1fr); } }
 .badge.flag { margin-left: 0.3rem; }
 
 /* 배포 콘솔(ADR-0014) */
@@ -340,8 +342,8 @@ tr.selected-row td { background: var(--accent-bg); }
 
 /* 문서(Phase 16a) */
 .doc-chunks { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.doc-chunks pre { white-space: pre-wrap; word-break: break-word; margin: 0.2rem 0 0; max-height: 14rem; overflow: auto; font-size: 0.85em; }
-.doc-quote { white-space: pre-wrap; word-break: break-word; margin: 0.4rem 0; max-height: 18rem; overflow: auto; font-size: 0.85em; }
+.doc-chunks pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.2rem 0 0; max-height: 14rem; overflow: auto; font-size: 0.85em; }
+.doc-quote { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.4rem 0; max-height: 18rem; overflow: auto; font-size: 0.85em; }
 
 /* 도입 양식(TRD 17.17) — 범용 편집기와 인쇄 보기 */
 .sheet-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.6rem; }
@@ -474,7 +476,6 @@ body.graph-fullscreen-open { overflow: hidden; }
   }
   /* 시트가 열려 있으면 대화 아래에 시트만큼 여백 — 입력란·보내기를 시트 위로 올려 볼 수 있다 */
   .chat:has(.object-card) .chat-thread { padding-bottom: 65vh; }
-  .eval > :first-child { min-width: 0; }
   .dialog { max-height: 90vh; }
   .grid-form { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .schema-panel .grid-form { grid-template-columns: 1fr; }
@@ -599,6 +600,12 @@ td button.secondary { padding: 0 var(--sp-2); font-size: 0.875rem; }
   .content { padding: var(--sp-3); }
   .dialog-wide { width: calc(100vw - 16px); }
 }
-/* 표 안 긴 코드(감사 로그 내용·식별자)는 칸 안에서 줄을 바꾼다 — 768px 에서 표가 화면 밖으로 밀리지 않게 */
-td code { overflow-wrap: anywhere; }
+/* 긴 값(감사 로그 내용 JSON)은 .wrap-any — 칸 안에서 아무 데서나 줄을 바꿔 표가 넓어지지 않게 한다. */
+.wrap-any { overflow-wrap: anywhere; min-width: 16rem; }
+/* 짧은 코드(아이디·이벤트 이름)는 낱말을 지킨다. 날짜·시각은 .nowrap, 열이 많은 표는 .table-scroll 로 표만 옆으로 민다. */
+.nowrap, .badge, button:not(.link) { white-space: nowrap; }
+.citations button { white-space: normal; text-align: left; }
+.table-scroll { overflow-x: auto; }
+.table-scroll :is(button.link, label.check) { white-space: nowrap; }
+.col-name { min-width: 7rem; }
 dl.kv dd button.link { padding: 0; font: inherit; }

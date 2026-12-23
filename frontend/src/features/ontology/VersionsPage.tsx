@@ -51,8 +51,8 @@ export function VersionsPage() {
                 <td>
                   <span className={`badge ${v.status}`}>{ko.status[v.status]}</span>
                 </td>
-                <td>{formatDateTime(v.created_at)}</td>
-                <td>{v.published_at ? formatDateTime(v.published_at) : "—"}</td>
+                <td className="nowrap">{formatDateTime(v.created_at)}</td>
+                <td className="nowrap">{v.published_at ? formatDateTime(v.published_at) : "—"}</td>
                 <td className="actions">
                   <Link to={`/ontology/versions/${v.id}`}>{ko.ontology.open}</Link>
                   {v.status !== "draft" && <RowMenu items={[{ label: ko.ontology.copyToDraft, onSelect: () => createDraft(v.id) }]} />}

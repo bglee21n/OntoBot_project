@@ -77,7 +77,7 @@ export function WorkshopPage() {
                 <td>
                   <span className={`badge ws-${s.status}`}>{t.status[s.status]}</span>
                 </td>
-                <td>{formatDateTime(s.created_at)}</td>
+                <td className="nowrap">{formatDateTime(s.created_at)}</td>
                 <td className="actions">
                   <Link to={`/workshop/${s.id}`}>{t.open}</Link>
                 </td>

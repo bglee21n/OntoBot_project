@@ -68,7 +68,7 @@ export function DocumentsPage() {
                 <td>
                   <StatusBadge d={d} />
                 </td>
-                <td>{formatDateTime(d.created_at)}</td>
+                <td className="nowrap">{formatDateTime(d.created_at)}</td>
               </tr>
             ))}
           </tbody>

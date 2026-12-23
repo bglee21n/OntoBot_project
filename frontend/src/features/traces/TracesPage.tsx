@@ -87,6 +87,7 @@ export function TracesPage() {
           {list.isSuccess && rows.length === 0 && <EmptyState message={t.none} />}
           {rows.length > 0 && (
             <>
+            <div className="table-scroll">
             <table>
               <thead>
                 <tr>
@@ -107,14 +108,14 @@ export function TracesPage() {
                     <td>
                       {r.question ?? "—"}
                       <div className="muted">
-                        {r.user_name ?? "—"} · {formatDateTime(r.created_at)}
+                        {r.user_name ?? "—"} · <span className="nowrap">{formatDateTime(r.created_at)}</span>
                       </div>
                     </td>
                     <td>
                       <Outcome status={r.status} reason={r.failure_reason} grade={r.grade} />
                     </td>
                     <td className="num">{r.row_count ?? "—"}</td>
-                    <td>
+                    <td className="nowrap">
                       {r.fact_sentences ? t.verified(r.verified_sentences ?? 0, r.fact_sentences) : "—"}
                       {r.removed_citations > 0 && <div className="error-text">{t.removedCount(r.removed_citations)}</div>}
                     </td>
@@ -123,6 +124,7 @@ export function TracesPage() {
                 ))}
               </tbody>
             </table>
+            </div>
             <Pager
               pager={pager}
               more={{ has: list.hasNextPage, loading: list.isFetchingNextPage, load: () => void list.fetchNextPage() }}

@@ -141,7 +141,7 @@ export function PilotPanel({ e }: { e: EngagementDetail }) {
           <tbody>
             {p.decisions.map((d) => (
               <tr key={d.id}>
-                <td>{formatDateTime(d.created_at)}</td>
+                <td className="nowrap">{formatDateTime(d.created_at)}</td>
                 <td>{t.decisions[d.decision]}</td>
                 <td>{d.reason}</td>
                 <td className="muted">{d.eval_run_id ? `#${d.eval_run_id}` : "—"}</td>

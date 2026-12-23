@@ -383,7 +383,7 @@ function EditHistory({ type, pk }: { type: string; pk: string }) {
                   {h.edited_by ?? "—"}
                   <div className="muted">{formatDateTime(h.edited_at)}</div>
                 </td>
-                <td>{h.cleared_at ? t.cleared(formatDateTime(h.cleared_at)) : t.active}</td>
+                <td className="nowrap">{h.cleared_at ? t.cleared(formatDateTime(h.cleared_at)) : t.active}</td>
               </tr>
             ))}
           </tbody>
